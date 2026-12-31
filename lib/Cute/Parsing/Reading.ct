@@ -1,0 +1,639 @@
+open import Builtin.Path
+open import Builtin.Nat
+open import Builtin.Bool
+open import Builtin.Unit
+open import Builtin.If
+open import Builtin.Integer
+open import Builtin.List
+open import Builtin.Rune
+open import Builtin.String
+open import Cute.Parsing.Signs
+open import Cute.Parsing.Characters
+
+length {A : Type 0} : List A → ℕ
+length xs <= elim xs
+  nil => 0
+  (x ∷ xs) => suc (length xs)
+
+-- A position in a text, counted in characters.
+data Place : Type 0 where
+  place : (row column offset : ℕ) → Place
+
+-- Whether a token opens a bracket, closes one, or stands alone.
+data Role : Type 0 where
+  opens closes stands : Role
+
+-- `number` is the number of the sign this token matches, so that parsing never has to compare text.
+-- `text` is the text of the token, `name` is the name of its kind, and `skipped` is the text before
+-- it that the grammar ignores, such as spaces and comments.
+data Token : Type 0 where
+  lexed : (number : ℕ) (role : Role) (text name skipped : String) (at : Place) (begins-a-line : Bool) → Token
+
+data Event : Type 0 where
+  got : (t : Token) → Event
+  passed-over : (t : Token) → Event
+  absent : (wanted : List Sign) → Event
+
+-- `mistake` records what was expected and which token was found instead, if any. `unfinished` is a
+-- token that ends too early, and `no-character` is a run of bytes that are not a valid character.
+data Mistake : Type 0 where
+  mistake : (wanted : List Sign) (there : Maybe Token) → Mistake
+  unfinished : (wanted : List Sign) (name : String) (at : Place) → Mistake
+  no-character : (bytes : String) (at : Place) → Mistake
+
+-- `outside` is what the surrounding rules expect, and `ahead` is all the remaining tokens.
+data Trouble : Type 0 where
+  trouble : (wanted outside : List ℕ) (ahead : List Token) → Trouble
+
+-- How many tokens to skip after a mistake. A bracket and everything inside it count as one.
+Seek : Type 0
+Seek => Trouble → ℕ
+
+heard : Event → List Token → List Token
+heard e ts <= elim e
+  (got t) ts => t ∷ ts
+  (passed-over t) ts => t ∷ ts
+  (absent wanted) ts => ts
+
+-- The tokens that were read, with the last event first, followed by `ts`.
+behind : List Event → List Token → List Token
+behind es ts <= elim es
+  nil ts => ts
+  (e ∷ es) ts => behind es (heard e ts)
+
+one-less : ℕ → ℕ
+one-less n <= elim n
+  zero => zero
+  (suc n) => n
+
+append-nil {A : Type 0} : (xs : List A) → xs ++ nil ≡ xs
+append-nil xs <= elim xs
+  nil => refl
+  (x ∷ xs) => ap (x ∷◌) (append-nil xs)
+
+heard-append : (e : Event) (xs ys : List Token) → heard e (xs ++ ys) ≡ heard e xs ++ ys
+heard-append e xs ys <= elim e
+  (got t) xs ys => refl
+  (passed-over t) xs ys => refl
+  (absent wanted) xs ys => refl
+
+behind-append : (es : List Event) (xs ys : List Token) → behind es (xs ++ ys) ≡ behind es xs ++ ys
+behind-append es xs ys <= elim es
+  nil xs ys => refl
+  (e ∷ es) xs ys =>
+    ap (behind es) (heard-append e xs ys) ∙ behind-append es (heard e xs) ys
+
+behind-both : (es fs : List Event) (ts : List Token) → behind (es ++ fs) ts ≡ behind fs (behind es ts)
+behind-both es fs ts <= elim es
+  nil fs ts => refl
+  (e ∷ es) fs ts => behind-both es fs (heard e ts)
+
+unread : List Token → List Event → List Event
+unread xs es <= elim xs
+  nil es => es
+  (t ∷ xs) es => unread xs (passed-over t ∷ es)
+
+behind-unread : (xs : List Token) (es : List Event) → behind (unread xs es) nil ≡ behind es xs
+behind-unread xs es <= elim xs
+  nil es => refl
+  (t ∷ xs) es => behind-unread xs (passed-over t ∷ es)
+
+less-nothing : (n : ℕ) → n ≡ n ℕ.∸ 0
+less-nothing n <= elim n
+  zero => refl
+  (suc n) => refl
+
+length-after {A : Type 0} : (xs ys : List A) → length ys ≡ length (xs ++ ys) ℕ.∸ length xs
+length-after xs ys <= elim xs
+  nil ys => less-nothing (length ys)
+  (x ∷ xs) ys => length-after xs ys
+
+-- `whole` is the input. The type rules out any step that loses or invents a token. `since` is how
+-- many tokens remained when the last recursive rule began: the next one may only begin after that.
+data State (whole : List Token) : Type 0 where
+  state :
+    (mistakes : List Mistake) (sought : Bool) (done : List Event) (ahead : List Token)
+    (remains since : ℕ) (kept : behind done ahead ≡ whole) (counted : length ahead ≡ remains)
+    → State whole
+
+-- The tokens that are allowed at some point. `numbers` are the numbers of their signs; for a rule
+-- over characters, `ranges` are the character codes. `said` is how an error message names them.
+data Group : Type 0 where
+  group : (said : List Sign) (numbers : List ℕ) (ranges : List (ℕ × ℕ)) → Group
+
+hashed : List Rune → ℕ → ℕ
+hashed cs n <= elim cs
+  nil n => n
+  (c ∷ cs) n => hashed cs ((n ℕ.* 1114112 ℕ.+ Rune.code c) ℕ.% 2147483647)
+
+word-number : String → ℕ
+word-number t => suc (hashed (String.runes t) 1)
+
+kind-number : String → ℕ
+kind-number t => suc (hashed (String.runes t) 2)
+
+number-of : Sign → ℕ
+number-of s <= elim s
+  (word t) => word-number t
+  (kind n) => kind-number n
+  (range a b) => 0
+
+numbers-of : List Sign → List ℕ
+numbers-of ts <= elim ts
+  nil => nil
+  (word t ∷ ts) => word-number t ∷ numbers-of ts
+  (kind n ∷ ts) => kind-number n ∷ numbers-of ts
+  (range a b ∷ ts) => numbers-of ts
+
+ranges-of : List Sign → List (ℕ × ℕ)
+ranges-of ts <= elim ts
+  nil => nil
+  (word t ∷ ts) => ranges-of ts
+  (kind n ∷ ts) => ranges-of ts
+  (range a b ∷ ts) => (a , b) ∷ ranges-of ts
+
+put-by-width (r : ℕ × ℕ) : List (ℕ × ℕ) → List (ℕ × ℕ)
+put-by-width rs <= elim rs
+  nil => [ r ]
+  (q ∷ rs) =>
+    if (q.2 ℕ.∸ q.1) ℕ.≤? (r.2 ℕ.∸ r.1) then (r ∷ q ∷ rs) else (q ∷ put-by-width r rs)
+
+-- The widest range first, because a character is most likely to be in it.
+by-width : List (ℕ × ℕ) → List (ℕ × ℕ)
+by-width rs <= elim rs
+  nil => nil
+  (r ∷ rs) => put-by-width r (by-width rs)
+
+grouped : List Sign → Group
+grouped ts => group ts (numbers-of ts) (by-width (ranges-of ts))
+
+signs-in : Group → List Sign
+signs-in (group ts ns rs) => ts
+
+both-groups : Group → Group → Group
+both-groups (group ts ns rs) (group us ms qs) => group (ts ++ us) (ns ++ ms) (rs ++ qs)
+
+-- The same group, but left out of error messages.
+unsaid : Group → Group
+unsaid (group ts ns rs) => group nil ns rs
+
+called (name : String) : Group → Group
+called (group ts ns rs) => group [ kind name ] ns rs
+
+all-said : List Group → List Sign
+all-said gs <= elim gs
+  nil => nil
+  (g ∷ gs) => signs-in g ++ all-said gs
+
+all-numbers : List Group → List ℕ
+all-numbers gs <= elim gs
+  nil => nil
+  (group ts ns rs ∷ gs) => ns ++ all-numbers gs
+
+is-one-of : ℕ → List ℕ → Bool
+is-one-of n ms <= elim ms
+  n nil => false
+  n (m ∷ ms) => if n ℕ.≟ m then true else is-one-of n ms
+
+is-in-one-of : ℕ → List (ℕ × ℕ) → Bool
+is-in-one-of n rs <= elim rs
+  n nil => false
+  n ((a , b) ∷ rs) =>
+    if a ℕ.≤? n then (if n ℕ.≤? b then true else is-in-one-of n rs) else is-in-one-of n rs
+
+answers : ℕ → Group → Bool
+answers n (group ts ns rs) => if is-one-of n ns then true else is-in-one-of n rs
+
+-- The value of a rule, if nothing it needs was missing, and the state after it.
+data Outcome (A : Type 0) (whole : List Token) : Type 0 where
+  gives : (value : Maybe A) (s : State whole) → Outcome A whole
+
+-- `stop` is what the surrounding rules expect, innermost first.
+Reader : Type 0 → Type 0
+Reader A => (whole : List Token) → (stop : List Group) → State whole → Outcome A whole
+
+fits {whole : List Token} (g : Group) : State whole → Bool
+fits s <= elim s
+  (state m q es nil l d kept counted) => false
+  (state m q es (lexed n r x k w at f ∷ xs) l d kept counted) => answers n g
+
+fits-any {whole : List Token} : List Group → State whole → Bool
+fits-any gs s <= elim gs
+  nil s => false
+  (g ∷ gs) s => if fits g s then true else fits-any gs s
+
+ended {whole : List Token} : State whole → Bool
+ended s <= elim s
+  (state m q es nil l d kept counted) => true
+  (state m q es (x ∷ xs) l d kept counted) => false
+
+remaining {whole : List Token} : State whole → ℕ
+remaining (state m q es xs l d kept counted) => l
+
+lacking {whole : List Token} (wanted : List Sign) : State whole → State whole
+lacking (state m q es xs l d kept counted) => state m q (absent wanted ∷ es) xs l d kept counted
+
+accepting {whole : List Token} : State whole → State whole
+accepting s <= elim s
+  (state m q es nil l d kept counted) => state m q es nil l d kept counted
+  (state m q es (t ∷ xs) l d kept counted) =>
+    state m false (got t ∷ es) xs (one-less l) d kept (ap one-less counted)
+
+passing {whole : List Token} : State whole → State whole
+passing s <= elim s
+  (state m q es nil l d kept counted) => state m q es nil l d kept counted
+  (state m q es (t ∷ xs) l d kept counted) =>
+    state m q (passed-over t ∷ es) xs (one-less l) d kept (ap one-less counted)
+
+next-token : List Token → Maybe Token
+next-token xs <= elim xs
+  nil => none
+  (t ∷ xs) => just t
+
+is-opening : List Token → Bool
+is-opening xs <= elim xs
+  nil => false
+  (lexed n opens x k w at f ∷ xs) => true
+  (lexed n closes x k w at f ∷ xs) => false
+  (lexed n stands x k w at f ∷ xs) => false
+
+-- The tokens before the bracket that closes the current one, and the tokens from there on.
+data Split (xs : List Token) : Type 0 where
+  split : (before after : List Token) (all : before ++ after ≡ xs) → Split xs
+
+put (x : Token) {xs : List Token} : Split xs → Split (x ∷ xs)
+put (split a b p) => split (x ∷ a) b (ap (x ∷◌) p)
+
+up-to-closing : (xs : List Token) → ℕ → Split xs
+up-to-closing xs d <= elim xs d
+  nil d => split nil nil refl
+  (lexed n opens x k w at f ∷ xs) d => put (lexed n opens x k w at f) (up-to-closing xs (suc d))
+  (lexed n closes x k w at f ∷ xs) zero => split nil (lexed n closes x k w at f ∷ xs) refl
+  (lexed n closes x k w at f ∷ xs) (suc d) => put (lexed n closes x k w at f) (up-to-closing xs d)
+  (lexed n stands x k w at f ∷ xs) d => put (lexed n stands x k w at f) (up-to-closing xs d)
+
+before-closing : List Token → ℕ
+before-closing xs <= elim (up-to-closing xs 0)
+  xs | split a b p => length a
+
+times {S : Type 0} (step : S → S) : ℕ → S → S
+times n s <= elim n
+  zero s => s
+  (suc n) s => times step n (step s)
+
+-- How many tokens the next item takes: the whole bracket if it opens one.
+extent : List Token → ℕ
+extent xs <= elim xs
+  nil => 0
+  (x ∷ xs) => if is-opening (x ∷ xs) then suc (suc (before-closing xs)) else 1
+
+extent-ahead {whole : List Token} : State whole → ℕ
+extent-ahead (state m q es xs l d kept counted) => extent xs
+
+passing-one {whole : List Token} (s : State whole) : State whole
+passing-one => times passing (extent-ahead s) s
+
+-- `seek` is called once for each mistake, and not again until another token has been read.
+asked {whole : List Token} (seek : Seek) (wanted stop : List Group) : State whole → State whole
+asked s <= elim s
+  (state m true es xs l d kept counted) => state m true es xs l d kept counted
+  (state m false es xs l d kept counted) =>
+    times passing-one (seek (trouble (all-numbers wanted) (all-numbers stop) xs))
+      (state (mistake (each-once (all-said wanted)) (next-token xs) ∷ m) true es xs l d kept counted)
+
+token-ahead {whole : List Token} : State whole → Maybe Token
+token-ahead (state m q es xs l d kept counted) => next-token xs
+
+taken {whole : List Token} (g : Group) (s : State whole) : Outcome Token whole
+taken => if fits g s then gives (token-ahead s) (accepting s) else gives none (lacking (signs-in g) s)
+
+taking (seek : Seek) (g : Group) : Reader Token
+taking whole stop s => if fits g s then taken g s else taken g (asked seek [ g ] stop s)
+
+given {A B : Type 0} (f : A → B) : Maybe A → Maybe B
+given m <= elim m
+  none => none
+  (just a) => just (f a)
+
+given-both {A B C : Type 0} (f : A → B → C) : Maybe A → Maybe B → Maybe C
+given-both m b <= elim m b
+  none b => none
+  (just a) none => none
+  (just a) (just b) => just (f a b)
+
+given-or {A : Type 0} (otherwise : A) : Maybe A → Maybe A
+given-or m <= elim m
+  none => just otherwise
+  (just a) => just a
+
+in-turn {A B C : Type 0} (f : A → B → C) (next : Group) (a : Reader A) (b : Reader B) : Reader C
+in-turn whole stop s <= elim (a whole (next ∷ stop) s)
+  whole stop s | gives x s' <= elim (b whole stop s')
+    whole stop s | gives x s' | gives y s'' => gives (given-both f x y) s''
+
+giving {A B : Type 0} (f : Maybe A → Maybe B) (a : Reader A) : Reader B
+giving whole stop s <= elim (a whole stop s)
+  whole stop s | gives x s' => gives (f x) s'
+
+-- The result of a rule over characters: its value, what was missing if there is none, and where it ended.
+data Scanned (A : Type 0) : Type 0 where
+  scanned : (value : Maybe A) (wanted : List Sign) (end : Cursor) → Scanned A
+
+-- A rule over characters. It reads as far as it can, and stops where something it needs is missing.
+Scan : Type 0 → Type 0
+Scan A => Cursor → Scanned A
+
+-- The same, but only how far the rule gets: to its end, or to where something
+-- is missing. `before` is the last point at which the rule could have ended.
+data Skimmed : Type 0 where
+  goes-to : (end : Cursor) → Skimmed
+  stuck : (wanted : List Sign) (at : Cursor) (before : Maybe Cursor) → Skimmed
+
+Skim : Type 0
+Skim => Cursor → Skimmed
+
+-- What the surrounding rules need to know about a rule: whether it is a single token, what it can
+-- start with, what it can continue with if its first token is missing, and what it returns when it
+-- matches nothing, if it may be empty. `alone` are the characters that each match the whole rule.
+data Side (A : Type 0) : Type 0 where
+  side : (single : Bool) (starts alone : Group) (late : Unit → Group) (empty : Bool) (idle : Unit → Maybe A) (reads : Reader A) (scans : Scan A) (skims : Skim) → Side A
+
+is-single {A : Type 0} : Side A → Bool
+is-single (side o f l m e i r c k) => o
+
+starts-of {A : Type 0} : Side A → Group
+starts-of (side o f l m e i r c k) => f
+
+alone-of {A : Type 0} : Side A → Group
+alone-of (side o f l m e i r c k) => l
+
+late-of {A : Type 0} : Side A → Group
+late-of (side o f l m e i r c k) => m ⋆
+
+is-empty {A : Type 0} : Side A → Bool
+is-empty (side o f l m e i r c k) => e
+
+idle-of {A : Type 0} : Side A → Maybe A
+idle-of (side o f l m e i r c k) => i ⋆
+
+reads-of {A : Type 0} : Side A → Reader A
+reads-of (side o f l m e i r c k) => r
+
+scans-of {A : Type 0} : Side A → Scan A
+scans-of (side o f l m e i r c k) => c
+
+skims-of {A : Type 0} : Side A → Skim
+skims-of (side o f l m e i r c k) => k
+
+wanted-by {A : Type 0} (a b : Side A) : List Sign
+wanted-by => signs-in (starts-of a) ++ signs-in (starts-of b)
+
+-- Neither rule starts with the next token.
+undecided {A : Type 0} (seek : Seek) (a b : Side A) : Reader A
+undecided whole stop s =>
+  let empty : Bool = either (is-empty a) (is-empty b) in
+  let idle : Maybe A = if is-empty a then idle-of a else idle-of b in
+  if both empty (either (fits-any stop s) (ended s)) then gives idle s
+  else
+    let u : State whole =
+      asked seek ([ starts-of a , starts-of b , late-of a , late-of b ] ++ when empty stop) stop s in
+    let otherwise : Outcome A whole =
+      if empty then gives idle u else gives none (lacking (wanted-by a b) u) in
+    if fits (starts-of a) u then reads-of a whole stop u
+    else if fits (starts-of b) u then reads-of b whole stop u
+    else if fits-any stop u then otherwise
+    else if fits (late-of a) u then reads-of a whole stop u
+    else if fits (late-of b) u then reads-of b whole stop u
+    else otherwise
+
+one-or-other {A : Type 0} (seek : Seek) (a b : Side A) : Reader A
+one-or-other whole stop s =>
+  if fits (starts-of a) s then reads-of a whole stop s
+  else if fits (starts-of b) s then reads-of b whole stop s
+  else undecided seek a b whole stop s
+
+backwards {A : Type 0} : List A → List A → List A
+backwards xs ys <= elim xs
+  nil ys => ys
+  (x ∷ xs) ys => backwards xs (x ∷ ys)
+
+in-order {A : Type 0} (xs : Maybe (List A)) : Maybe (List A)
+in-order => given (λ ys → backwards ys nil) xs
+
+data Next (whole : List Token) : Type 0 where
+  one-more no-more : (s : State whole) → Next whole
+
+-- Whether another item follows, after skipping tokens that do not belong here.
+next-of {A : Type 0} {whole : List Token} (seek : Seek) (a : Side A) (stop : List Group) (s : State whole) : Next whole
+next-of =>
+  if fits (starts-of a) s then one-more s
+  else if either (fits-any stop s) (ended s) then no-more s
+  else
+    let u : State whole = asked seek (starts-of a ∷ late-of a ∷ stop) stop s in
+    if fits (starts-of a) u then one-more u
+    else if fits-any stop u then no-more u
+    else if fits (late-of a) u then one-more u
+    else no-more u
+
+-- Continues only while tokens are being read, so at most once for each token.
+one-by-one {A : Type 0} (seek : Seek) (a : Side A) : (most : ℕ) → Maybe (List A) → Reader (List A)
+one-by-one most m whole stop s <= elim most
+  zero done whole stop s => gives (in-order done) s
+  (suc n) done whole stop s <= elim (next-of seek a stop s)
+    (suc n) done whole stop s | no-more u => gives (in-order done) u
+    (suc n) done whole stop s | one-more u <= elim (reads-of a whole (starts-of a ∷ stop) u)
+      (suc n) done whole stop s | one-more u | gives x s' =>
+        if suc (remaining s') ℕ.≤? remaining u
+        then one-by-one seek a n (given-both ◌∷◌ x done) whole stop s'
+        else gives (in-order (given-both ◌∷◌ x done)) s'
+
+as-many {A : Type 0} (seek : Seek) (a : Side A) : Reader (List A)
+as-many whole stop s => one-by-one seek a (remaining s) (just nil) whole stop s
+
+-- The result of reading everything inside a bracket.
+data Done (A : Type 0) (whole : List Token) : Type 0 where
+  done : (value : Maybe A) (mistakes : List Mistake) (es : List Event) (kept : behind es nil ≡ whole) → Done A whole
+
+exhausted {A : Type 0} {whole : List Token} : Outcome A whole → Done A whole
+exhausted (gives x (state m q es xs l d kept counted)) => done x m (unread xs es) (behind-unread xs es ∙ kept)
+
+completed {A : Type 0} {whole : List Token} (seek : Seek) : Outcome A whole → Done A whole
+completed (gives x s) => exhausted (gives x (if ended s then s else asked seek nil nil s))
+
+if-closed {A : Type 0} {whole : List Token} (x : Maybe A) : Outcome Token whole → Outcome A whole
+if-closed o <= elim o
+  (gives none s) => gives none s
+  (gives (just t) s) => gives x s
+
+closing {whole : List Token} (seek : Seek) (to : Group) (stop : List Group) (s : State whole) : Outcome Token whole
+closing => taking seek to whole stop s
+
+enclosed {A : Type 0} {whole : List Token} (seek : Seek) (to : Group) (a : Reader A) (stop : List Group) : State whole → Outcome A whole
+enclosed (state m q es ts l d kept counted) <= elim (up-to-closing ts 0)
+  (state m q es ts l d kept counted) | split before after all
+    <= elim (completed seek (a before nil (state m q nil before (length before) d refl refl)))
+    (state m q es ts l d kept counted) | split before after all | done x m' es' whole-of-it =>
+      if-closed x
+        (closing seek to stop
+          (state m' false (es' ++ es) after (l ℕ.∸ length before) d
+            (behind-both es' es after
+              ∙ ap (behind es)
+                  (behind-append es' nil after ∙ ap (◌++ after) whole-of-it ∙ all)
+              ∙ kept)
+            (length-after before after ∙ ap (length ◌ ℕ.∸ length before) all
+              ∙ ap (◌ ℕ.∸ length before) counted)))
+
+between-brackets {A : Type 0} (seek : Seek) (from to : Group) (a : Reader A) : Reader A
+between-brackets whole stop s =>
+  let u : State whole = if fits from s then s else asked seek [ from ] stop s in
+  if fits from u then enclosed seek to a stop (accepting u) else gives none (lacking (signs-in from) u)
+
+since {whole : List Token} : State whole → ℕ
+since (state m q es xs l d kept counted) => d
+
+beginning-at {whole : List Token} (d : ℕ) : State whole → State whole
+beginning-at (state m q es xs l d' kept counted) => state m q es xs l d kept counted
+
+ending-at {A : Type 0} {whole : List Token} (d : ℕ) : Outcome A whole → Outcome A whole
+ending-at (gives x s) => gives x (beginning-at d s)
+
+-- A recursive rule can only start again without having read a token when
+-- something is missing. In that case it stops here.
+may-begin {whole : List Token} : State whole → Bool
+may-begin s <= elim s
+  (state m false es xs l d kept counted) => true
+  (state m true es xs l d kept counted) => suc l ℕ.≤? d
+
+further-on {A : Type 0} (starts : List Sign) (a : Reader A) : Reader A
+further-on whole stop s =>
+  if may-begin s then ending-at (since s) (a whole stop (beginning-at (remaining s) s))
+  else gives none (lacking starts s)
+
+-- The last token read that occurs in the text. The tokens that mark blocks do not.
+last-got : List Event → Maybe Token
+last-got es <= elim es
+  nil => none
+  (got (lexed n r text name skipped at first) ∷ es) =>
+    if same-text text "" then last-got es else just (lexed n r text name skipped at first)
+  (passed-over t ∷ es) => last-got es
+  (absent ts ∷ es) => last-got es
+
+last-read {whole : List Token} : State whole → Maybe Token
+last-read (state m q es xs l d kept counted) => last-got es
+
+-- The first and last token of a range.
+data Span : Type 0 where
+  nowhere-read : Span
+  from-to : (first last : Token) → Span
+
+span-of : Maybe Token → Maybe Token → Span
+span-of m last <= elim m last
+  none last => nowhere-read
+  (just first) none => nowhere-read
+  (just first) (just last) => from-to first last
+
+spanning {A : Type 0} (a : Reader A) : Reader (Span × A)
+spanning whole stop s <= elim (a whole stop s)
+  whole stop s | gives value s' =>
+    let read : Span =
+      if remaining s ℕ.≟ remaining s' then nowhere-read else span-of (token-ahead s) (last-read s') in
+    gives (given (λ x → (read , x)) value) s'
+
+beginning {A : Type 0} (a : Reader A) : Reader A
+beginning whole stop s => ending-at (since s) (a whole stop (beginning-at (remaining s) s))
+
+in-group : (code : ℕ) → Group → Bool
+in-group c (group ts ns rs) => is-in-one-of c rs
+
+fits-at : Group → Cursor → Bool
+fits-at g c => if is-at-end c then false else in-group (Rune.code (rune-at c)) g
+
+scanning-one (g : Group) : Scan Rune
+scanning-one c =>
+  if fits-at g c then scanned (just (rune-at c)) nil (next c) else scanned none (signs-in g) c
+
+scanning-in-turn {A B C : Type 0} (f : A → B → C) (a : Scan A) (b : Scan B) : Scan C
+scanning-in-turn c <= elim (a c)
+  c | scanned none wanted c' => scanned none wanted c'
+  c | scanned (just x) wanted c' <= elim (b c')
+    c | scanned (just x) wanted c' | scanned y wanted' c'' => scanned (given (f x) y) wanted' c''
+
+scanning-giving {A B : Type 0} (f : Maybe A → Maybe B) (a : Scan A) : Scan B
+scanning-giving c <= elim (a c)
+  c | scanned x wanted c' => scanned (f x) wanted c'
+
+scanning-one-or-other {A : Type 0} (a b : Side A) : Scan A
+scanning-one-or-other c =>
+  if fits-at (starts-of a) c then scans-of a c
+  else if fits-at (starts-of b) c then scans-of b c
+  else if is-empty a then scanned (idle-of a) nil c
+  else if is-empty b then scanned (idle-of b) nil c
+  else scanned none (wanted-by a b) c
+
+scanning-more {A : Type 0} (starts : Group) (a : Scan A) : (most : ℕ) → List A → Scan (List A)
+scanning-more most xs c <= elim most
+  zero xs c => scanned (just (backwards xs nil)) nil c
+  (suc n) xs c =>
+    if fits-at starts c then going-on (a c) else scanned (just (backwards xs nil)) nil c
+    where
+      going-on : Scanned A → Scanned (List A)
+      going-on s <= elim s
+        (scanned none wanted c') => scanned none wanted c'
+        (scanned (just x) wanted c') => scanning-more starts a n (x ∷ xs) c'
+
+scanning-many {A : Type 0} (a : Side A) : Scan (List A)
+scanning-many c => scanning-more (starts-of a) (scans-of a) (remains-at c) nil c
+
+skimming-one (g : Group) : Skim
+skimming-one c => if fits-at g c then goes-to (next c) else stuck (signs-in g) c none
+
+skimming-in-turn {A B : Type 0} (a : Side A) (b : Side B) : Skim
+skimming-in-turn c <= elim (skims-of a c)
+  c | goes-to c' => skims-of b c'
+  c | stuck wanted at before => stuck wanted at (if is-empty b then before else none)
+
+-- The rule could also have ended here.
+or-ending-at (c : Cursor) : Skimmed → Skimmed
+or-ending-at s <= elim s
+  (goes-to c') => goes-to c'
+  (stuck wanted at none) => stuck wanted at (just c)
+  (stuck wanted at (just c')) => stuck wanted at (just c')
+
+skimming-one-or-other {A : Type 0} (a b : Side A) : Skim
+skimming-one-or-other c =>
+  if either (is-empty a) (is-empty b)
+  then
+    if fits-at (starts-of a) c then or-ending-at c (skims-of a c)
+    else if fits-at (starts-of b) c then or-ending-at c (skims-of b c)
+    else goes-to c
+  else if fits-at (starts-of a) c then skims-of a c
+  else if fits-at (starts-of b) c then skims-of b c
+  else stuck (wanted-by a b) c none
+
+-- The position after a run of characters from this group.
+past-all-of (g : Group) (c : Cursor) : Cursor
+past-all-of => at-byte (whole-of c) (end-of-run (λ n → in-group n g) (whole-of c) (remains-at c) (read-before c))
+
+
+skimming-more (starts alone : Group) (a : Skim) : (most : ℕ) → Skim
+skimming-more most c <= elim most
+  zero c => goes-to c
+  (suc n) c =>
+    let end : Cursor = past-all-of alone c in
+    if fits-at starts end then going-on (or-ending-at end (a end)) else goes-to end
+    where
+      going-on : Skimmed → Skimmed
+      going-on s <= elim s
+        (goes-to c') => skimming-more starts alone a n c'
+        (stuck wanted at before) => stuck wanted at before
+
+skimming-many {A : Type 0} (a : Side A) : Skim
+skimming-many =>
+  if is-single a then (λ c → goes-to (past-all-of (starts-of a) c))
+  else (λ c → skimming-more (starts-of a) (alone-of a) (skims-of a) (remains-at c) c)
+
+nothing-skimmed : Skim
+nothing-skimmed c => stuck nil c none
+
+nothing-scanned {A : Type 0} : Scan A
+nothing-scanned c => scanned none nil c

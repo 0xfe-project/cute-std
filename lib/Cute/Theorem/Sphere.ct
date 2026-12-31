@@ -1,0 +1,142 @@
+open import Builtin.Path
+open import Builtin.Equiv
+open import Builtin.Int
+open import Builtin.HLevel
+open import Cute.HITs.Circle
+open import Cute.HITs.Suspension
+open import Cute.HITs.Flattening
+open import Cute.HITs.Fundamental
+open import Cute.HITs.Truncation
+open import Cute.HITs.Groupoid
+open import Cute.Theorem.Hopf
+
+isGroupoid-S1 : isGroupoid S1
+isGroupoid-S1 x y <= circle-prop x
+  .prop x y z => isProp-isSet
+  base y <= circle-prop y
+    .prop base y z => isProp-isSet
+    base base => isSet-LoopS1
+
+-- A square with one constant side, turned into a path between two of its other sides.
+folded {A : Type ℓ} {a c : A} (q r : a ≡ c) (s : PathP (q ◌ ≡ c) r refl) : q ≡ r
+folded =>
+  let middle : a ≡ c = λ k → s k k in
+  let above : q ≡ middle = λ n k → s k (k ∧ n) in
+  let below : r ≡ middle = λ n k → s (k ∧ n) k in
+  above ∙ below ⁻¹
+
+-- If `z` goes to `d` along `p`, then `d` comes back to `z`, and the two proofs of this agree.
+arrived {X Y : Type ℓ} (p : X ≡ Y) (z : X) {d : Y} (w : transport p z ≡ d)
+  : (e : return p d ≡ z) × (ap (transport p) e ∙ w ≡ forth-return p d)
+arrived =>
+  J {Y} {transport p z}
+    (λ c v → (e : return p c ≡ z) × (ap (transport p) e ∙ v ≡ forth-return p c))
+    (return-forth p z
+     , compPath-filler (ap (transport p) (return-forth p z)) refl ⁻¹
+         ∙ folded (ap (transport p) (return-forth p z)) (forth-return p (transport p z))
+             (triangle p z))
+    w
+
+-- A family of sets over pairs of points on the circle is determined by its values on the two axes.
+wedge {Q : S1 → S1 → Type ℓ} (sets : (x y : S1) → isSet (Q x y)) (f : (y : S1) → Q base y)
+  (g : (x : S1) → Q x base)
+  (agree : g base ≡ f base)
+  : (x y : S1) → Q x y
+wedge x y <= elim x
+  base y => f y
+  (loop i) y =>
+    circle-prop {λ z → PathP (λ j → Q (loop j) z) (f z) (f z)}
+      (λ z → set-line (λ j → Q (loop j) z) (sets base z) (f z) (f z))
+      at-base y i
+    where
+      at-base : PathP (λ j → Q (loop j) base) (f base) (f base)
+      at-base j <= box
+        j = 0 ↦ agree
+        j = 1 ↦ agree
+        ─────────────
+        g (loop j)
+
+-- The paths on the sphere starting at the north pole, truncated to a groupoid.
+Reached : Susp S1 → Type 0
+Reached x => GroupoidTrunc (north {S1} ≡ x)
+
+still : Reached north
+still => point refl
+
+down (y : S1) : Reached south
+down => point (merid y ◌)
+
+onward : S1 → Reached north → Reached south
+onward x => transport (along Reached x)
+
+lower : S1 → Reached north
+lower y => return (along Reached base) (down y)
+
+still-onward (x : S1) : onward x still ≡ down x
+still-onward =>
+  ap point (λ i → transp (λ j → north {S1} ≡ merid x (i ∨ j)) i (λ j → merid x (i ∧ j)))
+
+lower-base : lower base ≡ still
+lower-base => (arrived (along Reached base) still (still-onward base)).1
+
+along-base (x : S1) : onward x (lower base) ≡ down (times x base)
+along-base => ap (onward x) lower-base ∙ (still-onward x ∙ ap down (times-base x ⁻¹))
+
+spun : (x y : S1) → onward x (lower y) ≡ down (times x y)
+spun x y <= wedge x y
+  .sets x y z w => isGroupoid-GroupoidTrunc (onward z (lower w)) (down (times z w))
+  base y => forth-return (along Reached base) (down y)
+  x base => along-base x
+  .agree x y =>
+    ap (ap (onward base) lower-base ∙ ◌) (compPath-filler (still-onward base) refl ⁻¹)
+      ∙ (arrived (along Reached base) still (still-onward base)).2
+
+-- A point of the Hopf fibre over `x` gives a path to `x`.
+climb : (x : Susp S1) → Hopf x → Reached x
+climb x <= elim x
+  north => lower
+  south => down
+  (merid x i) u <= box k
+    i = 0 ↦
+      (ap (return (along Reached x)) (spun x u ⁻¹) ∙ return-forth (along Reached x) (lower u)) k
+    i = 1 ↦ down u
+    ────────────────────────────────────────────────────────────
+    transp (λ j → Reached (merid x (i ∨ ~ j))) i (down (unglue u))
+
+-- A path to `x` moves the base point to a point of the fibre over `x`.
+landing : Reached north → S1
+landing => into-groupoid isGroupoid-S1 (λ p → subst Hopf p base)
+
+climb-landing : (t : Reached north) → lower (landing t) ≡ t
+climb-landing t <= into-sets t
+  .h t s => isGroupoid-GroupoidTrunc (lower (landing s)) s
+  (point p) => J {Susp S1} {north} (λ x q → climb x (subst Hopf q base) ≡ point q) lower-base p
+
+-- Transport along `p` and then backwards along `m` is transport along the composite of the two.
+turned-back {P : Susp S1 → Type ℓ} {a b c : Susp S1} (p : a ≡ b) (m : c ≡ b) (x : P a)
+  : subst P (transp (λ i → a ≡ m (~ i)) 0 p) x ≡ return (λ i → P (m i)) (subst P p x)
+turned-back k =>
+  transp (λ j → P (m (~ j ∧ k))) (~ k)
+    (transp (λ j → P (transp (λ i → a ≡ m (~ i ∨ k)) k p j)) 0 x)
+
+landing-climb : (y : S1) → landing (lower y) ≡ y
+landing-climb y =>
+  turned-back {Hopf} (merid y ◌) (merid base ◌) base
+    ∙ ap (return (along Hopf base))
+        (turned-is-times base y ∙ times-base y ∙ turned-is-times y base ⁻¹)
+    ∙ return-forth (along Hopf base) y
+
+circle-is-reached : S1 ≡ Reached north
+circle-is-reached => isoToPath lower landing climb-landing landing-climb
+
+there : transport circle-is-reached base ≡ still
+there => uaBeta (isoToEquiv lower landing climb-landing landing-climb) base ∙ lower-base
+
+-- The second homotopy group of the sphere, as a set, is the integers.
+second-homotopy-group : SetTrunc (Path (north {S1} ≡ north) refl refl) ≡ ℤ
+second-homotopy-group =>
+  ◌∙◌ (paths-of-points (refl {Susp S1} {north}) refl ⁻¹)
+    (◌∙◌ (λ i → there (~ i) ≡ there (~ i))
+       (◌∙◌
+          (λ i → forth circle-is-reached base (~ i) ≡ forth circle-is-reached base (~ i))
+          LoopS1-is-Int))

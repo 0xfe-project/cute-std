@@ -1,0 +1,608 @@
+open import Builtin.Path
+open import Builtin.Nat
+open import Builtin.Int
+open import Builtin.Bool
+open import Builtin.Empty
+open import Builtin.Unit
+open import Builtin.If
+open import Builtin.List
+open import Builtin.Order
+open import Cute.Reasoning.Linear.Checking
+open import Builtin.Integer renaming (◌<◌ to ◌<ᶻ◌; ◌≤◌ to ◌≤ᶻ◌)
+open import Cute.Program.Language
+open import Cute.Program.Meaning
+open import Cute.Program.Code
+open import Builtin.String using (String)
+open import Cute.Reasoning.Linear
+
+leaves-number {t : Scalar} (y : ℕ) : Term Here t → Bool
+leaves-number x <= elim x
+  (variable x) => other x y
+  _ => true
+
+leaves-array {t : Scalar} (b : ℕ) : Term Here t → Bool
+leaves-array x <= elim x
+  (◌!◌ u xs i) => other xs b
+  _ => true
+
+-- Whether a program never assigns to variable `y`.
+spares {r : Scalar} (y : ℕ) : Code Here r → ℕ → Bool
+spares c n <= elim c
+  skip n => true
+  (c ⨟ d) n => spares y c n ∧ spares y d n
+  (return a) n => true
+  (◌≔◌ t x a) n => leaves-number y x
+  (var◌as◌ t a c) n => other n y ∧ spares y (c (variable n)) (suc n)
+  (call◌as◌ t (calling ks name asks gives spared may-go-on go promised given) c) n =>
+    other n y ∧ spares y (c (variable n)) (suc n)
+  (if p then c else d end) n => spares y c n ∧ spares y d n
+  (while◌invariant◌decreases◌do◌done p i u v c) n => spares y c n
+  (while◌invariant◌do◌done p i c) n => spares y c n
+
+spares-array {r : Scalar} (b : ℕ) : Code Here r → ℕ → Bool
+spares-array c n <= elim c
+  skip n => true
+  (c ⨟ d) n => spares-array b c n ∧ spares-array b d n
+  (return a) n => true
+  (◌≔◌ t x a) n => leaves-array b x
+  (var◌as◌ t a c) n => spares-array b (c (variable n)) (suc n)
+  (call◌as◌ t (calling ks name asks gives spared may-go-on go promised given) c) n =>
+    leaves-given ks given spared b ∧ spares-array b (c (variable n)) (suc n)
+  (if p then c else d end) n => spares-array b c n ∧ spares-array b d n
+  (while◌invariant◌decreases◌do◌done p i u v c) n => spares-array b c n
+  (while◌invariant◌do◌done p i c) n => spares-array b c n
+
+-- Whether a program has a loop that may run forever.
+goes-on {r : Scalar} : Code Here r → ℕ → Bool
+goes-on c n <= elim c
+  skip n => false
+  (c ⨟ d) n => goes-on c n ∨ goes-on d n
+  (return a) n => false
+  (◌≔◌ t x a) n => false
+  (var◌as◌ t a c) n => goes-on (c (variable n)) (suc n)
+  (call◌as◌ t (calling ks name asks gives spared may-go-on go promised given) c) n =>
+    may-go-on ∨ goes-on (c (variable n)) (suc n)
+  (if p then c else d end) n => goes-on c n ∨ goes-on d n
+  (while◌invariant◌decreases◌do◌done p i u v c) n => goes-on c n
+  (while◌invariant◌do◌done p i c) n => true
+
+Keeps {r : Scalar} (c : Code Here r) (n : ℕ) (s t : State) : Type 0
+Keeps => Kept (λ y → spares y c n) (λ b → spares-array b c n) s t
+
+-- What must hold before an assignment so that `F` holds after it.
+Assignable {t : Scalar} (F : State → Type 0) (s : State) (a : ℤ) : Term Here t → Type 0
+Assignable x <= elim x
+  (variable x) => F (keep s x a)
+  (◌!◌ u xs i) =>
+    Defined s i × Inside (s.2.1 xs) (value s i) × F (store s xs (value s i) a)
+  _ => Empty
+
+-- What must hold before a program so that `F` holds at its end, and `R` where it returns.
+Before {r : Scalar} (R : ℤ → State → Type 0)
+  : Code Here r → ℕ → (State → Type 0) → State → Type 0
+Before c n F s <= elim c
+  skip n F s => F s
+  (c ⨟ d) n F s => Before R c n (Before R d n F) s
+  (return a) n F s => Defined s a × R (value s a) s
+  (◌≔◌ t x a) n F s => Defined s a × Assignable F s (value s a) x
+  (var◌as◌ t a c) n F s =>
+    Defined s a × Before R (c (variable n)) (suc n) F (keep s n (value s a))
+  (call◌as◌ t (calling ks name asks gives spared may-go-on go promised given) c) n F s =>
+    Passable ks given s
+    × isTrue (apart ks given)
+    × Given ks 0 (Passed ks given s)
+    × Holds (Passed ks given s) asks
+    × ((a : ℤ) (t : State)
+       → Holds (Left (Passed ks given s) t) (gives (# a))
+       → Kept (λ _ → false) spared (Passed ks given s) t
+       → Before R (c (variable n)) (suc n) F (keep (Back ks given s t) n a))
+  (if p then c else d end) n F s =>
+    Testable s p
+    × (isTrue (test s p) → Before R c n F s)
+    × (isTrue (not (test s p)) → Before R d n F s)
+  (while◌invariant◌decreases◌do◌done p i u v c) n F s =>
+    Holds s i
+    × ((t : State)
+       → Keeps c n s t
+       → Holds t i
+       → Testable t p
+         × (isTrue (test t p)
+            → 0 ≤ᶻ value t v
+              × Before R c n (λ t' → Holds t' i × value t' v <ᶻ value t v) t)
+         × (isTrue (not (test t p)) → F t))
+  (while◌invariant◌do◌done p i c) n F s =>
+    Holds s i
+    × ((t : State)
+       → Keeps c n s t
+       → Holds t i
+       → Testable t p
+         × (isTrue (test t p) → Before R c n (λ t' → Holds t' i) t)
+         × (isTrue (not (test t p)) → F t))
+
+isTrue-defined {t : Scalar} (s : State) : (a : Term Here t) → Defined s a → isTrue (defined s a)
+isTrue-defined a p <= elim a
+  (variable x) p => ⋆
+  (# n) (l , h) => isTrue-and l h
+  (a + b) (p , q , l , h) =>
+    isTrue-and (isTrue-defined s a p) (isTrue-and (isTrue-defined s b q) (isTrue-and l h))
+  (a - b) (p , q , l , h) =>
+    isTrue-and (isTrue-defined s a p) (isTrue-and (isTrue-defined s b q) (isTrue-and l h))
+  (a * b) (p , q , l , h) =>
+    isTrue-and (isTrue-defined s a p) (isTrue-and (isTrue-defined s b q) (isTrue-and l h))
+  (a / b) (p , q , d , l , h) =>
+    isTrue-and (isTrue-defined s a p)
+      (isTrue-and (isTrue-defined s b q) (isTrue-and d (isTrue-and l h)))
+  (a % b) (p , q , d , l , h) =>
+    isTrue-and (isTrue-defined s a p)
+      (isTrue-and (isTrue-defined s b q) (isTrue-and d (isTrue-and l h)))
+  (size◌ u xs) (l , h) => isTrue-and l h
+  (◌!◌ u xs i) (p , l , h) => isTrue-and (isTrue-defined s i p) (isTrue-and l h)
+  (◌!old◌ u xs i) p => absurd p
+
+isTrue-testable (s : State) : (p : Test Here) → Testable s p → isTrue (testable s p)
+isTrue-testable p q <= elim p
+  (◌<◌ t a b) (p , q) => isTrue-and (isTrue-defined s a p) (isTrue-defined s b q)
+  (◌≤◌ t a b) (p , q) => isTrue-and (isTrue-defined s a p) (isTrue-defined s b q)
+  (◌==◌ t a b) (p , q) => isTrue-and (isTrue-defined s a p) (isTrue-defined s b q)
+  (◌≠◌ t a b) (p , q) => isTrue-and (isTrue-defined s a p) (isTrue-defined s b q)
+  (p and q) (l , r) =>
+    isTrue-and (isTrue-testable s p l)
+      (by-cases isTrue (test s p) (λ yes → isTrue-testable s q (r yes)) (λ no → ⋆))
+  (p or q) (l , r) =>
+    isTrue-and (isTrue-testable s p l)
+      (by-cases isTrue (test s p) (λ yes → ⋆) (λ no → isTrue-testable s q (r no)))
+
+isTrue-passable : (ks : List Kind) (given : Arguments Here ks) (s : State)
+  → Passable ks given s
+  → isTrue (passable ks given s)
+isTrue-passable ks given s p <= elim ks
+  nil given s p => ⋆
+  (one t ∷ ks) (a , given) s (p , q) =>
+    isTrue-and (isTrue-defined s a p) (isTrue-passable ks given s q)
+  (array t ∷ ks) (b , given) s p => isTrue-passable ks given s p
+
+good-checked {U : Type 0} {F : State → Type 0} {R : ℤ → State → Type 0} (b : Bool) (o : Outcome)
+  (yes : isTrue b)
+  (good : Good U F R o)
+  : Good U F R (checked b o)
+good-checked => by-cases (Good U F R) b (λ _ → good) (λ no → absurd (contradiction b yes no))
+
+good-continue {U : Type 0} {F G : State → Type 0} {R R' : ℤ → State → Type 0}
+  (k : State → Outcome)
+  (after : (t : State) → F t → Good U G R' (k t))
+  (early : (a : ℤ) (t : State) → R a t → R' a t)
+  : (o : Outcome) → Good U F R o → Good U G R' (continue o k)
+good-continue o p <= elim o
+  (finished t) p => after t p
+  (returned a t) p => early a t p
+  fault p => absurd p
+  exhausted p => absurd p
+  running p => p
+
+kept-refl (numbers arrays : ℕ → Bool) (s : State) : Kept numbers arrays s s
+kept-refl => ((λ _ _ → refl) , (λ _ → (refl , λ _ → refl)) , refl)
+
+kept-trans {numbers arrays : ℕ → Bool} {s t u : State} (p : Kept numbers arrays s t)
+  (q : Kept numbers arrays t u)
+  : Kept numbers arrays s u
+kept-trans =>
+  let (pn , pa , po) = p in
+  let (qn , qa , qo) = q in
+  ((λ y free → qn y free ∙ pn y free)
+   , (λ b → ((qa b).1 ∙ (pa b).1 , λ free → (qa b).2 free ∙ (pa b).2 free))
+   , qo ∙ po)
+
+kept-weaker {numbers arrays numbers' arrays' : ℕ → Bool} {s t : State}
+  (f : (y : ℕ) → isTrue (numbers' y) → isTrue (numbers y))
+  (g : (b : ℕ) → isTrue (arrays' b) → isTrue (arrays b))
+  (p : Kept numbers arrays s t)
+  : Kept numbers' arrays' s t
+kept-weaker =>
+  let (pn , pa , po) = p in
+  ((λ y free → pn y (f y free)) , (λ b → ((pa b).1 , λ free → (pa b).2 (g b free))) , po)
+
+kept-left {s t : State} (numbers arrays numbers' arrays' : ℕ → Bool) (p : Kept numbers arrays s t)
+  : Kept (λ y → numbers y ∧ numbers' y) (λ b → arrays b ∧ arrays' b) s t
+kept-left => kept-weaker (λ y → and-left) (λ b → and-left) p
+
+kept-right {s t : State} (numbers arrays numbers' arrays' : ℕ → Bool)
+  (p : Kept numbers' arrays' s t)
+  : Kept (λ y → numbers y ∧ numbers' y) (λ b → arrays b ∧ arrays' b) s t
+kept-right => kept-weaker (λ y → and-right) (λ b → and-right) p
+
+kept-keep (s : State) (x : ℕ) (a : ℤ) : Kept (other x) (λ _ → true) s (keep s x a)
+kept-keep => ((λ y free → if-false (y ℕ.≟ x) free) , (λ _ → (refl , λ _ → refl)) , refl)
+
+kept-store (s : State) (xs : ℕ) (i a : ℤ) : Kept (λ _ → true) (other xs) s (store s xs i a)
+kept-store =>
+  ((λ _ _ → refl)
+   , (λ b →
+       (by-cases (λ (ys : Array) → ys.1 ≡ (s.2.1 b).1) (b ℕ.≟ xs)
+          (λ same → ap (λ c → (s.2.1 c).1) (eqNat-path b xs same ⁻¹))
+          (λ _ → refl)
+        , λ free → if-false (b ℕ.≟ xs) free))
+   , refl)
+
+good-map {U : Type 0} {F G : State → Type 0} {R R' : ℤ → State → Type 0}
+  (f : (t : State) → F t → G t)
+  (g : (a : ℤ) (t : State) → R a t → R' a t)
+  : (o : Outcome) → Good U F R o → Good U G R' o
+good-map o p <= elim o
+  (finished t) p => f t p
+  (returned a t) p => g a t p
+  fault p => p
+  exhausted p => p
+  running p => p
+
+-- A property that a program preserves holds wherever the program stops.
+Good-and (U : Type 0) (F : State → Type 0) (R : ℤ → State → Type 0) (Same : State → Type 0)
+  : Outcome → Type 0
+Good-and => Good U (λ t → F t × Same t) (λ a t → R a t × Same t)
+
+good-and {U : Type 0} {F : State → Type 0} {R : ℤ → State → Type 0} {Same Same' : State → Type 0}
+  (widen : (t : State) → Same t → Same' t)
+  : (o : Outcome) → Good-and U F R Same o → Good-and U F R Same' o
+good-and o p <= elim o
+  (finished t) (p , same) => (p , widen t same)
+  (returned a t) (p , same) => (p , widen t same)
+  fault p => p
+  exhausted p => p
+  running p => p
+
+Around {r : Scalar} (U : Type 0) (R : ℤ → State → Type 0) (c : Code Here r) (n : ℕ)
+  (F : State → Type 0)
+  (s : State)
+  : Outcome → Type 0
+Around => Good-and U F R (Keeps c n s)
+
+implied (a : Bool) {b : Bool} (p : isTrue (not a ∨ b)) (yes : isTrue a) : isTrue b
+implied <= elim a
+  | true => p
+  | false => absurd yes
+
+Alike (spared : ℕ → Bool) (before after : ℕ → Array) : Type 0
+Alike => (b : ℕ) → (after b).1 ≡ (before b).1 × (isTrue (spared b) → after b ≡ before b)
+
+written-back-alike : (ks : List Kind) (given : Arguments Here ks) (s : State) (spared : ℕ → Bool)
+  (after : ℕ → Array)
+  → Alike spared (arrays-given ks given s) after
+  → Alike (leaves-given ks given spared) s.2.1 (written-back ks given s.2.1 after)
+written-back-alike ks given s spared after alike b <= elim ks
+  nil given s spared after alike b => (refl , λ _ → refl)
+  (one t ∷ ks) (a , given) s spared after alike b =>
+    written-back-alike ks given s (λ i → spared (suc i)) (λ i → after (suc i)) (λ i → alike (suc i)) b
+  (array t ∷ ks) (c , given) s spared after alike b =>
+    let rest =
+      written-back-alike ks given s (λ i → spared (suc i)) (λ i → after (suc i)) (λ i → alike (suc i)) b in
+    (by-cases (λ (ys : Array) → ys.1 ≡ (s.2.1 b).1) (b ℕ.≟ c)
+       (λ here → (alike 0).1 ∙ ap (λ d → (s.2.1 d).1) (eqNat-path b c here ⁻¹))
+       (λ _ → rest.1)
+     , λ free →
+         by-cases (λ (ys : Array) → ys ≡ s.2.1 b) (b ℕ.≟ c)
+           (λ here →
+              (alike 0).2 (implied (b ℕ.≟ c) (and-left free) here)
+                ∙ ap (λ d → s.2.1 d) (eqNat-path b c here ⁻¹))
+           (λ _ → rest.2 (and-right free)))
+
+kept-back (ks : List Kind) (given : Arguments Here ks) (s : State) (spared : ℕ → Bool) (t : State)
+  (kept : Kept (λ _ → false) spared (Passed ks given s) t)
+  : Kept (λ _ → true) (leaves-given ks given spared) s (Back ks given s t)
+kept-back =>
+  ((λ _ _ → refl) , written-back-alike ks given s spared t.2.1 kept.2.1 , refl)
+
+sound-loop {t r : Scalar} (U : Type 0) (fuel : ℕ) (R : ℤ → State → Type 0) (p : Test Here) (i : Claim Here)
+  (v : Term Here t)
+  (c : Code Here r)
+  (n : ℕ)
+  (F : State → Type 0)
+  (s : State)
+  (body : (G : State → Type 0) (u : State) → Before R c n G u → Around U R c n G u (run fuel c n u))
+  (each : (u : State)
+          → Keeps c n s u
+          → Holds u i
+          → Testable u p
+            × (isTrue (test u p)
+               → 0 ≤ᶻ value u v
+                 × Before R c n (λ u' → Holds u' i × value u' v <ᶻ value u v) u)
+            × (isTrue (not (test u p)) → F u))
+  : (k : ℕ) (u : State)
+    → Keeps c n s u
+    → Holds u i
+    → value u v <ᶻ pos k
+    → Around U R c n F s (loop exhausted (λ w → testable w p) (λ w → test w p) (run fuel c n) (suc k) u)
+sound-loop k u same now few <= elim k
+  zero u same now few =>
+    let (fine , go , stop) = each u same now in
+    good-checked (testable u p)
+      (if test u p then continue (run fuel c n u) (λ w → exhausted) else finished u)
+      (isTrue-testable u p fine)
+      (by-cases (Around U R c n F s) (test u p)
+         (λ yes →
+            let (low , inner) = go yes in
+            absurd (linear (low , few)))
+         (λ no → (stop no , same)))
+  (suc k) u same now few =>
+    let (fine , go , stop) = each u same now in
+    good-checked (testable u p)
+      (if test u p then continue (run fuel c n u) (loop exhausted (λ w → testable w p) (λ w → test w p) (run fuel c n) (suc k)) else finished u)
+      (isTrue-testable u p fine)
+      (by-cases (Around U R c n F s) (test u p)
+         (λ yes →
+            let (low , inner) = go yes in
+            let one-more : pos (suc k) ≡ 1 ℤ.+ pos k = refl in
+            good-continue {U} {λ w → (Holds w i × value w v <ᶻ value u v) × Keeps c n u w}
+              {λ w → F w × Keeps c n s w} {λ a w → R a w × Keeps c n u w} {λ a w → R a w × Keeps c n s w}
+              (loop exhausted (λ w → testable w p) (λ w → test w p) (run fuel c n) (suc k))
+              (λ w ((held , less) , kept) →
+                 sound-loop U fuel R p i v c n F s body each k w (kept-trans same kept) held
+                   (linear (less , few , one-more)))
+              (λ a w (gave , kept) → (gave , kept-trans same kept))
+              (run fuel c n u)
+              (body (λ w → Holds w i × value w v <ᶻ value u v) u inner))
+         (λ no → (stop no , same)))
+
+sound-going-on {U : Type 0} {R : ℤ → State → Type 0} (may : U) (p : Test Here) (i : Claim Here)
+  (step : State → Outcome)
+  (F Same : State → Type 0)
+  (each : (u : State)
+          → Same u
+          → Holds u i
+          → Testable u p
+            × (isTrue (test u p) → Good U (λ w → Holds w i × Same w) R (step u))
+            × (isTrue (not (test u p)) → F u))
+  : (k : ℕ) (u : State)
+    → Same u
+    → Holds u i
+    → Good U (λ w → F w × Same w) R (loop running (λ w → testable w p) (λ w → test w p) step k u)
+sound-going-on k u same now <= elim k
+  zero u same now => may
+  (suc k) u same now =>
+    let (fine , go , stop) = each u same now in
+    let again = loop running (λ w → testable w p) (λ w → test w p) step k in
+    good-checked (testable u p)
+      (if test u p then continue (step u) again else finished u)
+      (isTrue-testable u p fine)
+      (by-cases (Good U (λ w → F w × Same w) R) (test u p)
+         (λ yes →
+            good-continue {U} {λ w → Holds w i × Same w} again
+              (λ w (held , kept) →
+                 sound-going-on may p i step F Same each k w kept held)
+              (λ a w gave → gave)
+              (step u)
+              (go yes))
+         (λ no → (stop no , same)))
+
+sound-assign {t : Scalar} (U : Type 0) (R : ℤ → State → Type 0) (F : State → Type 0) (s : State) (a : ℤ)
+  : (x : Term Here t)
+    → Assignable F s a x
+    → Good U (λ u → F u × Kept (λ y → leaves-number y x) (λ b → leaves-array b x) s u) R (assign s a x)
+sound-assign x p <= elim x
+  (variable x) p => (p , kept-keep s x a)
+  (◌!◌ u xs i) (fine , (low , high) , p) =>
+    good-checked (defined s i ∧ inside (s.2.1 xs) (value s i)) (finished (store s xs (value s i) a))
+      (isTrue-and (isTrue-defined s i fine) (isTrue-and low high))
+      (p , kept-store s xs (value s i) a)
+  (# n) p => absurd p
+  (b + c) p => absurd p
+  (b - c) p => absurd p
+  (b * c) p => absurd p
+  (b / c) p => absurd p
+  (b % c) p => absurd p
+  (size◌ u xs) p => absurd p
+  (◌!old◌ u xs i) p => absurd p
+
+sound-call {U V : Type 0} {F : State → Type 0} {R : ℤ → State → Type 0}
+  (ks : List Kind)
+  (given : Arguments Here ks)
+  (s : State)
+  (spared : ℕ → Bool)
+  (n : ℕ)
+  (numbers arrays : ℕ → Bool)
+  (Gave : ℤ → State → Type 0)
+  (next : ℤ → State → Outcome)
+  (cut : V → U)
+  (goes : (a : ℤ) (u : State)
+          → Gave a u
+          → Kept (λ _ → false) spared (Passed ks given s) u
+          → Good-and U F R (Kept numbers arrays (keep (Back ks given s u) n a)) (next a u))
+  : (o : Outcome)
+    → Good V (λ _ → Empty) (λ a u → Gave a u × Kept (λ _ → false) spared (Passed ks given s) u) o
+    → Good-and U F R (Kept (λ y → other n y ∧ numbers y) (λ b → leaves-given ks given spared b ∧ arrays b) s) (received o next)
+sound-call o p <= elim o
+  (finished t) p => absurd p
+  (returned a u) (gave , kept) =>
+    good-and {U} {F} {R} {Kept numbers arrays (keep (Back ks given s u) n a)}
+      {Kept (λ y → other n y ∧ numbers y) (λ b → leaves-given ks given spared b ∧ arrays b) s}
+      (λ w rest →
+         kept-trans
+           (kept-weaker (λ y _ → ⋆) (λ b → and-left) (kept-back ks given s spared u kept))
+           (kept-trans
+              (kept-weaker (λ y → and-left) (λ b _ → ⋆) (kept-keep (Back ks given s u) n a))
+              (kept-weaker (λ y → and-right) (λ b → and-right) rest)))
+      (next a u)
+      (goes a u gave kept)
+  fault p => absurd p
+  exhausted p => absurd p
+  running p => cut p
+
+sound {r : Scalar} (U : Type 0) (fuel : ℕ) (R : ℤ → State → Type 0)
+  : (c : Code Here r) (n : ℕ) (F : State → Type 0) (s : State)
+    → (isTrue (goes-on c n) → U)
+      → Before R c n F s
+      → Around U R c n F s (run fuel c n s)
+sound c n F s may p <= elim c
+  skip n F s may p => (p , kept-refl (λ _ → true) (λ _ → true) s)
+  (c ⨟ d) n F s may p =>
+    let left-part : (t : State) → Keeps c n s t → Keeps (c ⨟ d) n s t =
+      λ t →
+        kept-left (λ y → spares y c n) (λ b → spares-array b c n) (λ y → spares y d n)
+          (λ b → spares-array b d n) in
+    good-continue {U} {λ t → Before R d n F t × Keeps c n s t} {λ t → F t × Keeps (c ⨟ d) n s t}
+      {λ a t → R a t × Keeps c n s t} {λ a t → R a t × Keeps (c ⨟ d) n s t}
+      (run fuel d n)
+      (λ t (q , kept-c) →
+         good-and {U} {F} {R} {Keeps d n t} {Keeps (c ⨟ d) n s}
+           (λ u kept-d →
+              kept-trans (left-part t kept-c)
+                (kept-right (λ y → spares y c n) (λ b → spares-array b c n) (λ y → spares y d n)
+                   (λ b → spares-array b d n)
+                   kept-d))
+           (run fuel d n t)
+           (sound U fuel R d n F t (λ more → may (or-right {goes-on c n} {goes-on d n} more)) q))
+      (λ a t (gave , kept) → (gave , left-part t kept))
+      (run fuel c n s)
+      (sound U fuel R c n (Before R d n F) s (λ more → may (or-left {goes-on c n} {goes-on d n} more)) p)
+  (return a) n F s may (fine , p) =>
+    good-checked (defined s a) (returned (value s a) s) (isTrue-defined s a fine)
+      (p , kept-refl (λ _ → true) (λ _ → true) s)
+  (◌≔◌ t x a) n F s may (fine , p) =>
+    good-checked (defined s a) (assign s (value s a) x) (isTrue-defined s a fine)
+      (sound-assign U (λ b u → R b u × Kept (λ y → leaves-number y x) (λ b → leaves-array b x) s u) F s (value s a) x p)
+  (var◌as◌ t a c) n F s may (fine , p) =>
+    good-checked (defined s a) (run fuel (c (variable n)) (suc n) (keep s n (value s a)))
+      (isTrue-defined s a fine)
+      (good-and {U} {F} {R} {Keeps (c (variable n)) (suc n) (keep s n (value s a))} {Keeps (var a as c) n s}
+         (λ u kept →
+            kept-trans
+              (kept-weaker (λ y → and-left {other n y} {spares y (c (variable n)) (suc n)}) (λ b _ → ⋆)
+                 (kept-keep s n (value s a)))
+              (kept-weaker (λ y → and-right {other n y} {spares y (c (variable n)) (suc n)}) (λ b free → free)
+                 kept))
+         (run fuel (c (variable n)) (suc n) (keep s n (value s a)))
+         (sound U fuel R (c (variable n)) (suc n) F (keep s n (value s a)) may p))
+  (call◌as◌ t (calling ks name asks gives spared may-go-on go promised given) c) n F s may
+    (passes , no-two , fits , asked , next-holds) =>
+    good-checked (passable ks given s ∧ apart ks given)
+      (received (go fuel (Passed ks given s))
+         (λ a u → run fuel (c (variable n)) (suc n) (keep (Back ks given s u) n a)))
+      (isTrue-and (isTrue-passable ks given s passes) no-two)
+      (sound-call ks given s spared n
+         (λ y → spares y (c (variable n)) (suc n))
+         (λ b → spares-array b (c (variable n)) (suc n))
+         (λ a u → Holds (Left (Passed ks given s) u) (gives (# a)))
+         (λ a u → run fuel (c (variable n)) (suc n) (keep (Back ks given s u) n a))
+         (λ more → may (or-left {may-go-on} {goes-on (c (variable n)) (suc n)} more))
+         (λ a u gave kept →
+            sound U fuel R (c (variable n)) (suc n) F (keep (Back ks given s u) n a)
+              (λ more → may (or-right {may-go-on} {goes-on (c (variable n)) (suc n)} more))
+              (next-holds a u gave kept))
+         (go fuel (Passed ks given s))
+         (promised fuel (Passed ks given s) fits asked))
+  (if p then c else d end) n F s may (fine , yes , no) =>
+    good-checked (testable s p) (Builtin.If.if◌then◌else◌ (test s p) (run fuel c n s) (run fuel d n s))
+      (isTrue-testable s p fine)
+      (by-cases (Around U R (if p then c else d end) n F s) (test s p)
+         (λ y →
+            good-and {U} {F} {R} {Keeps c n s} {Keeps (if p then c else d end) n s}
+              (λ u →
+                 kept-left (λ y → spares y c n) (λ b → spares-array b c n) (λ y → spares y d n)
+                   (λ b → spares-array b d n))
+              (run fuel c n s)
+              (sound U fuel R c n F s (λ more → may (or-left {goes-on c n} {goes-on d n} more)) (yes y)))
+         (λ y →
+            good-and {U} {F} {R} {Keeps d n s} {Keeps (if p then c else d end) n s}
+              (λ u →
+                 kept-right (λ y → spares y c n) (λ b → spares-array b c n) (λ y → spares y d n)
+                   (λ b → spares-array b d n))
+              (run fuel d n s)
+              (sound U fuel R d n F s (λ more → may (or-right {goes-on c n} {goes-on d n} more)) (no y))))
+  (while◌invariant◌decreases◌do◌done p i u v c) n F s may (now , each) =>
+    sound-loop U fuel R p i v c n F s (λ G u → sound U fuel R c n G u may) each (suc (magnitude (value s v))) s
+      (kept-refl (λ y → spares y c n) (λ b → spares-array b c n) s)
+      now
+      (below-magnitude (value s v))
+  (while◌invariant◌do◌done p i c) n F s may (now , each) =>
+    sound-going-on {U} {λ a u → R a u × Keeps c n s u} (may ⋆) p i (run fuel c n) F
+      (λ u → Keeps c n s u)
+      (λ u same held →
+         let (fine , go , stop) = each u same held in
+         (fine
+          , (λ yes →
+               good-and {U} {λ w → Holds w i} {R} {Keeps c n u} {Keeps c n s}
+                 (λ w → kept-trans same)
+                 (run fuel c n u)
+                 (sound U fuel R c n (λ w → Holds w i) u (λ _ → may ⋆) (go yes)))
+          , stop))
+      fuel s
+      (kept-refl (λ y → spares y c n) (λ b → spares-array b c n) s)
+      now
+
+applied {R : Type 0} : (ks : List Kind) → ℕ → Taking Here R ks → R
+applied ks n f <= elim ks
+  nil n f => f
+  (one t ∷ ks) n f => applied ks (suc n) (f (variable n))
+  (array t ∷ ks) n f => applied ks (suc n) (f n)
+
+count : List Kind → ℕ
+count ks <= elim ks
+  nil => 0
+  (k ∷ ks) => suc (count ks)
+
+Meaningful {r : Scalar} (ks : List Kind) : Method Here r → Type 0
+Meaningful m <= elim m
+  (requires p ensures q do c) =>
+    (s : State)
+    → Given ks 0 s
+    → Meant (Started s) p
+      × (Holds (Started s) p
+         → (n : ℤ) (t : State)
+         → Kept (λ _ → true) (λ b → spares-array b c (count ks)) (Started s) t
+         → Meant (Left s t) (q (# n)))
+
+Correct {r : Scalar} (ks : List Kind) : Method Here r → Type 0
+Correct m <= elim m
+  (requires p ensures q do c) =>
+    (s : State)
+    → Given ks 0 s
+    → Holds (Started s) p
+    → Before (λ n t → Holds (Left s t) (q (# n))) c (count ks) (λ t → Empty) (Started s)
+
+Verified (ks : List Kind) (r : Scalar) : Type 1
+Verified =>
+  (method : (V : Kind → Type 0) → Taking V (Method V r) ks)
+  × Meaningful ks (applied ks 0 (method Here)) × Correct ks (applied ks 0 (method Here))
+
+asks-of {r : Scalar} : Method Here r → Claim Here
+asks-of m <= elim m
+  (requires p ensures q do c) => p
+
+gives-of {r : Scalar} : Method Here r → Term Here r → Claim Here
+gives-of m <= elim m
+  (requires p ensures q do c) => q
+
+code-of {r : Scalar} : Method Here r → Code Here r
+code-of m <= elim m
+  (requires p ensures q do c) => c
+
+-- A verified method returns, and its result satisfies the contract. Only a
+-- method with a loop that may run forever may still be running.
+Returns {r : Scalar} (ks : List Kind) (m : Method Here r) : Type 0
+Returns =>
+  Promised ks (asks-of m) (gives-of m) (λ b → spares-array b (code-of m) (count ks))
+    (goes-on (code-of m) (count ks))
+    (λ fuel s → run fuel (code-of m) (count ks) (Started s))
+
+returns {r : Scalar} (ks : List Kind) : (m : Method Here r) → Correct ks m → Returns ks m
+returns m correct fuel s given now <= elim m
+  (requires p ensures q do c) correct fuel s given now =>
+    good-map {isTrue (goes-on c (count ks))} {λ t → Empty × Keeps c (count ks) (Started s) t} {λ t → Empty}
+      {λ a t → Holds (Left s t) (q (# a)) × Keeps c (count ks) (Started s) t}
+      {λ a t → Holds (Left s t) (q (# a)) × Kept (λ _ → false) (λ b → spares-array b c (count ks)) (Started s) t}
+      (λ t (none , _) → none)
+      (λ a t (gave , kept) → (gave , kept-weaker (λ y none → absurd none) (λ b free → free) kept))
+      (run fuel c (count ks) (Started s))
+      (sound (isTrue (goes-on c (count ks))) fuel (λ n t → Holds (Left s t) (q (# n))) c (count ks) (λ t → Empty)
+         (Started s)
+         (λ more → more)
+         (correct s given now))
+
+-- Makes a verified method callable from other methods, under the name it has in the generated C.
+callable {ks : List Kind} {r : Scalar} (name : String) (m : Verified ks r) {V : Kind → Type 0}
+  : Taking V (Call V r) ks
+callable =>
+  let method = applied ks 0 (m.1 Here) in
+  taking ks
+    (calling ks name (asks-of method) (gives-of method) (λ b → spares-array b (code-of method) (count ks))
+       (goes-on (code-of method) (count ks))
+       (λ fuel s → run fuel (code-of method) (count ks) (Started s))
+       (returns ks method m.2.2))

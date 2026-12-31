@@ -1,0 +1,38 @@
+open import Builtin.Bool
+open import Builtin.Int
+open import Builtin.Integer
+open import Builtin.Order
+
+open ℤ
+
+-- `a < b` if some step of a chain is strict, and `a ≤ b` otherwise.
+Leads (strict : Bool) (a b : ℤ) : Type 0
+Leads <= elim strict
+  | true => a < b
+  | false => a ≤ b
+
+le-leads (a b c : ℤ) (p : a ≤ b) : (strict : Bool) → Leads strict b c → Leads strict a c
+le-leads strict q <= elim strict
+  true q => le-lt-trans a b c p q
+  false q => le-trans a b c p q
+
+lt-leads (a b c : ℤ) (p : a < b) : (strict : Bool) → Leads strict b c → a < c
+lt-leads strict q <= elim strict
+  true q => lt-le-trans a b c p (le-lt b c q)
+  false q => lt-le-trans a b c p q
+
+-- A step of a chain, followed by the rest of it.
+◌≤⟨◌⟩◌ (a : ℤ) {b c : ℤ} (p : a ≤ b) {strict : Bool} (rest : Leads strict b c) : Leads strict a c
+◌≤⟨◌⟩◌ => le-leads a b c p strict rest
+
+-- A strict step of a chain.
+◌<⟨◌⟩◌ (a : ℤ) {b c : ℤ} (p : a < b) {strict : Bool} (rest : Leads strict b c) : Leads true a c
+◌<⟨◌⟩◌ => lt-leads a b c p strict rest
+
+-- The end of a chain.
+◌≤∎ (a : ℤ) : Leads false a a
+◌≤∎ => le-refl a
+
+left ◌≤∎ weaker than ◌≤◌ ◌<◌ ◌+◌ ◌*◌ -◌
+right ◌≤⟨◌⟩◌ weaker than ◌≤◌ ◌<◌ ◌+◌ ◌*◌ -◌ ◌≤∎
+right ◌<⟨◌⟩◌ weaker than ◌≤◌ ◌<◌ ◌+◌ ◌*◌ -◌ ◌≤∎, same as ◌≤⟨◌⟩◌

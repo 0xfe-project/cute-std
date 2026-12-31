@@ -1,0 +1,77 @@
+open import Builtin.Path
+open import Builtin.Equiv
+open import Builtin.HLevel
+open import Builtin.Nat
+open import Builtin.Int
+open import Builtin.Bool
+open import Builtin.Integer
+open import Cute.Data.IntegerLaws
+open import Cute.Data.Multiples
+open import Builtin.Discrete
+open import Cute.Data.Division
+open import Cute.HITs.Groupoid
+open import Cute.HITs.Quotient
+open import Cute.HITs.Truncation
+open import Cute.Algebra.Monoid
+open import Cute.Algebra.Group
+open import Cute.Algebra.Homomorphism
+open import Cute.Algebra.Subgroup
+open import Cute.Algebra.QuotientGroup
+open import Cute.Algebra.Number
+open import Cute.Reasoning.Linear
+
+open ℤ
+
+times-by (n : ℤ) : Homomorphism integer-sum.monoid integer-sum.monoid
+times-by => group-homomorphism {integer-sum} {integer-sum} (◌* n) (λ a b → plus-times a b n)
+
+multiples (n : ℤ) : (NormalSubgroup integer-sum : Type 1)
+multiples => abelian-normal additive-integers (image {integer-sum} {integer-sum} (times-by n))
+
+-- The integers under addition, where numbers that differ by a multiple of `n` are equal.
+integers-modulo (n : ℤ) : Group 0
+integers-modulo => quotient-group integer-sum (multiples n)
+
+Remainder (m : ℕ) : Type 0
+Remainder => (r : ℤ) × 0 ≤ r × r ≤ pos m
+
+remainder-path {m : ℕ} {r s : Remainder m} (p : r.1 ≡ s.1) : r ≡ s
+remainder-path i =>
+  (p i
+   , isProp-over {ℤ} {λ t → 0 ≤ t × t ≤ pos m}
+       (λ t → isProp-sigma (isProp-isTrue (0 ≤? t)) (λ _ → isProp-isTrue (t ≤? pos m)))
+       p r.2 s.2 i)
+
+only-remainder (m : ℕ) (r s : Remainder m) : (k : ℤ) → k * pos (suc m) ≡ - r.1 + s.1 → r.1 ≡ s.1
+only-remainder k p <= elim k
+  (pos zero) p => linear p
+  (pos (suc k)) p =>
+    let more : pos (suc k ℕ.* suc m) ≡ pos (suc m) + pos (k ℕ.* suc m) = refl in
+    linear (p , more , r.2 , s.2)
+  (negsuc k) p =>
+    let more : negsuc k * pos (suc m) ≡ - (pos (suc m) + pos (k ℕ.* suc m)) = refl in
+    linear (p , more , r.2 , s.2)
+
+-- There are $m + 1$ integers modulo $m + 1$: the remainders from $0$ to $m$.
+remainders (m : ℕ) : Remainder m ≃ Element (integers-modulo (pos (suc m))).monoid
+remainders => equivalence to-class (bijection flat to-class injective onto)
+  where
+    to-class : Remainder m → Element (integers-modulo (pos (suc m))).monoid
+    to-class r => class r.1
+    injective : (r s : Remainder m) → to-class r ≡ to-class s → r ≡ s
+    injective r s p =>
+      remainder-path
+        (rec (isSet-Int r.1 s.1)
+           (λ (u : fiber (◌* pos (suc m)) (- r.1 + s.1)) → only-remainder m r s u.1 u.2)
+           (same-class-alike (multiples (pos (suc m))) r.1 s.1 p))
+    onto : (x : Element (integers-modulo (pos (suc m))).monoid) → Trunc (fiber to-class x)
+    onto x <= quotient-prop x
+      .h x y => squash
+      (class a) =>
+        let whole = shares m a in
+        let r = a % pos (suc m) in
+        let q = a / pos (suc m) in
+        let apart : pos (suc m) * q ≡ - r + a = linear whole.1 in
+        inc
+          ((r , whole.2)
+           , λ i → related r a (inc (q , times-comm q (pos (suc m)) ∙ apart)) i)

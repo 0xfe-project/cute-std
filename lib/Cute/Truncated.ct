@@ -1,0 +1,148 @@
+open import Builtin.Path
+open import Builtin.Equiv
+open import Builtin.HLevel
+open import Builtin.Nat
+open import Builtin.Sum
+open import Cute.HITs.Suspension
+open import Builtin.Bool
+open import Builtin.Empty
+
+-- The homotopy level of a type, that is, how often one has to take paths to
+-- reach a contractible type: 0 is contractible, 1 is a proposition, 2 is a set.
+hasLevel : ℕ → Type ℓ → Type ℓ
+hasLevel n A <= elim n
+  zero A => isContr A
+  (suc n) A => (x y : A) → hasLevel n (x ≡ y)
+
+settled {A : Type ℓ} {a b : A} (p : a ≡ b) : p ⁻¹ ∙ refl ∙ p ≡ refl
+settled =>
+  J {A} {a} (λ c q → q ⁻¹ ∙ refl ∙ q ≡ refl {A} {c})
+    (ap (refl ∙ ◌) (compPath-filler refl refl ⁻¹) ∙ compPath-filler refl refl ⁻¹)
+    p
+
+level-prop {A : Type ℓ} (h : isProp A) : hasLevel 1 A
+level-prop x y => (h x y , isProp->isSet h x y (h x y))
+
+level-up {A : Type ℓ} : (n : ℕ) → hasLevel n A → hasLevel (suc n) A
+level-up n h <= elim n
+  zero h => level-prop (isContr->isProp h)
+  (suc n) h => λ x y → level-up n (h x y)
+
+level-retract {A : Type ℓ} {B : Type ℓ'} : (n : ℕ) (f : A → B) (g : B → A)
+  (t : (a : A) → g (f a) ≡ a)
+  → hasLevel n B
+  → hasLevel n A
+level-retract n f g t h <= elim n
+  zero f g t h => (g h.1 , λ a → ap g (h.2 (f a)) ∙ t a)
+  (suc n) f g t h => λ x y →
+    level-retract n (ap f) (λ q → t x ⁻¹ ∙ ap g q ∙ t y)
+      (λ p → J {_} {x} (λ z r → t x ⁻¹ ∙ ap g (ap f r) ∙ t z ≡ r) (settled (t x)) p)
+      (h (f x) (f y))
+
+level-pi {A : Type ℓ} {B : A → Type ℓ'} : (n : ℕ) → ((x : A) → hasLevel n (B x))
+  → hasLevel n ((x : A) → B x)
+level-pi n h <= elim n
+  zero h => ((λ x → (h x).1) , λ f i x → (h x).2 (f x) i)
+  (suc n) h => λ f g →
+    level-retract {f ≡ g} {(x : A) → f x ≡ g x} n (λ p x i → p i x) (λ q i x → q x i) (λ p → refl)
+      (level-pi n (λ x → h x (f x) (g x)))
+
+-- The empty type suspended `n` times: 1 gives two points, 2 gives a circle.
+Ball : ℕ → Type 0
+Ball n <= elim n
+  zero => Empty
+  (suc n) => Susp (Ball n)
+
+-- Every sphere in `A` has a centre that is joined to all of its points.
+Centred (n : ℕ) (A : Type ℓ) : Type ℓ
+Centred => (f : Ball n → A) → (c : A) × ((s : Ball n) → c ≡ f s)
+
+spun {A : Type ℓ} {B : Type ℓ'} {x y : A} (f : B → x ≡ y) : Susp B → A
+spun s <= elim s
+  north => x
+  south => y
+  (merid b i) => f b i
+
+-- Transporting a path along a centre gives the path through that centre.
+bent {A : Type ℓ} {c x y : A} (p : c ≡ x) (q : c ≡ y) (r : x ≡ y)
+  (s : PathP (c ≡ r ◌) p q)
+  : p ⁻¹ ∙ q ≡ r
+bent =>
+  J {A} {x} (λ z t → (w : c ≡ z) → PathP (c ≡ t ◌) p w → p ⁻¹ ∙ w ≡ t)
+    (λ w t → ap (p ⁻¹ ∙ ◌) (t ⁻¹) ∙ cancel p)
+    r q s
+
+-- If a type is centred, its paths are centred one dimension lower: suspend the sphere of paths.
+centred-paths {A : Type ℓ} (n : ℕ) (h : Centred (suc n) A) (x y : A) : Centred n (x ≡ y)
+centred-paths f =>
+  let around : Susp (Ball n) → A = spun f in
+  let c = h around in
+  (c.2 north ⁻¹ ∙ c.2 south
+   , λ s → bent (c.2 north) (c.2 south) (f s) (λ i → c.2 (merid s i)))
+
+centred-level {A : Type ℓ} : (n : ℕ) → Centred (suc n) A → hasLevel (suc n) A
+centred-level n h <= elim n
+  zero h =>
+    level-prop
+      (λ x y →
+        let c = h (spun {_} {Empty} {x} {y} (λ e → absurd e)) in
+        c.2 north ⁻¹ ∙ c.2 south)
+  (suc n) h => λ x y → centred-level n (centred-paths (suc n) h x y)
+
+-- The truncation at level `n`: every sphere is given a centre.
+data Truncation (n : ℕ) (A : Type ℓ) : Type ℓ where
+  inside : (a : A) → Truncation n A
+  hub : (f : Ball n → Truncation n A) → Truncation n A
+  spoke : (f : Ball n → Truncation n A) (s : Ball n) (i : 𝕀)
+          → Truncation n A [ i = 0 ↦ hub f | i = 1 ↦ f s ]
+
+level-Truncation {A : Type ℓ} (n : ℕ) : hasLevel (suc n) (Truncation (suc n) A)
+level-Truncation => centred-level n (λ f → (hub f , λ s i → spoke f s i))
+
+reached {A : Type ℓ} {B : Type ℓ'} (f : Susp B → A) (q : f north ≡ f south)
+  (e : (b : B) → q ≡ (λ i → f (merid b i)))
+  : (s : Susp B) → f north ≡ f s
+reached s <= elim s
+  north => refl
+  south => q
+  (merid b i) j <= box k
+    i = 0 ↦ f north
+    i = 1 ↦ e b (~ k) j
+    j = 0 ↦ f north
+    j = 1 ↦ f (merid b i)
+    ─────────────────────
+    f (merid b (i ∧ j))
+
+-- Turns a path in the type at the start of a line of types into a path over the line.
+carried {X Y : Type ℓ} (l : X ≡ Y) {u : X} (v : Y) (p : u ≡ transp (λ i → l (~ i)) 0 v)
+  : PathP (l ◌) u v
+carried i <= box k
+  i = 0 ↦ p (~ k)
+  i = 1 ↦ v
+  ──────────────────────────────
+  transp (λ j → l (i ∨ ~ j)) i v
+
+-- A sphere in a type of this level has a centre: over the poles of the sphere, the meridians agree.
+level-centred {A : Type ℓ} : (n : ℕ) → hasLevel (suc n) A → Centred (suc n) A
+level-centred n h <= elim n
+  zero h => λ f → (f north , λ s → (h (f north) (f s)).1)
+  (suc n) h => λ f →
+    let c = level-centred n (h (f north) (f south)) (λ b i → f (merid b i)) in
+    (f north , reached f c.1 c.2)
+
+-- A dependent function out of the truncation, into types of this level.
+truncation-elim {A : Type ℓ} (n : ℕ) {Q : Truncation (suc n) A → Type ℓ'}
+  (h : (x : Truncation (suc n) A) → hasLevel (suc n) (Q x))
+  (f : (a : A) → Q (inside a))
+  : (x : Truncation (suc n) A) → Q x
+truncation-elim x <= elim x
+  (inside a) => f a
+  (hub g) =>
+    (level-centred n (h (hub g))
+         (λ s → transp (λ i → Q (spoke g s (~ i))) 0 (truncation-elim n h f (g s)))).1
+  (spoke g s i) =>
+    carried (λ i → Q (spoke g s i)) (truncation-elim n h f (g s))
+      ((level-centred n (h (hub g))
+            (λ s → transp (λ i → Q (spoke g s (~ i))) 0 (truncation-elim n h f (g s)))).2
+         s)
+      i

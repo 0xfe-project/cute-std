@@ -1,0 +1,32 @@
+open import Builtin.Path
+open import Builtin.Equiv
+open import Builtin.Bool
+open import Builtin.Unit public
+
+-- One step of a proof: to prove `A`, it is enough to prove `B`.
+data ◌▸◌ (A : Type ℓ) (B : Type ℓ') : Type (ℓ ⊔ ℓ') where
+  enough : (back : B → A) → A ▸ B
+
+none ◌▸◌ weaker than ◌×◌ ◌≡◌ ◌≃◌, stronger than ◌→◌
+
+back-through {A : Type ℓ} {B : Type ℓ'} : A ▸ B → B → A
+back-through s <= elim s
+  (enough back) => back
+
+-- The current goal, the step to take, and a proof of the goal that remains.
+◌▸⟨◌⟩◌ (A : Type ℓ) {B : Type ℓ'} (s : A ▸ B) (rest : B) : A
+◌▸⟨◌⟩◌ => back-through s rest
+
+right ◌▸⟨◌⟩◌ weaker than ◌×◌ ◌≡◌ ◌→◌ ◌≃◌
+
+-- If two goals are equal, one can be replaced by the other.
+equal-goals {A B : Type ℓ} (p : A ≡ B) : A ▸ B
+equal-goals => enough (transport (p ⁻¹))
+
+-- `rw (◌ + 1 ≤ z) p` replaces the left side of `p` by its right side at `◌`.
+rw {A : Type ℓ} (P : A → Type ℓ') {a b : A} (p : a ≡ b) : P a ▸ P b
+rw => equal-goals (ap P p)
+
+-- There is nothing left to prove.
+done : Unit
+done => ⋆

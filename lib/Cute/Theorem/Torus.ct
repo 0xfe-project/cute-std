@@ -1,0 +1,36 @@
+open import Builtin.Path
+open import Builtin.Equiv
+open import Cute.HITs.Circle
+open import Cute.HITs.Torus
+
+wrap : Torus → S1 × S1
+wrap t <= elim t
+  point => (base , base)
+  (line1 i) => (loop i , base)
+  (line2 i) => (base , loop i)
+  (square i j) => (loop j , loop i)
+
+around : S1 → S1 → Torus
+around x y <= elim x y
+  base base => point
+  base (loop i) => line2 i
+  (loop j) base => line1 j
+  (loop j) (loop i) => square i j
+
+wrap-around : (x y : S1) → wrap (around x y) ≡ (x , y)
+wrap-around x y <= elim x y
+  base base => refl
+  base (loop i) => refl
+  (loop j) base => refl
+  (loop j) (loop i) => refl
+
+around-wrap : (t : Torus) → around (wrap t).1 (wrap t).2 ≡ t
+around-wrap t <= elim t
+  point => refl
+  (line1 i) => refl
+  (line2 i) => refl
+  (square i j) => refl
+
+torus-is-two-circles : Torus ≡ (S1 × S1)
+torus-is-two-circles =>
+  isoToPath wrap (λ p → around p.1 p.2) (λ p → wrap-around p.1 p.2) around-wrap

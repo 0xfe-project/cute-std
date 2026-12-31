@@ -1,0 +1,106 @@
+open import Builtin.Path
+open import Builtin.Equiv
+open import Builtin.HLevel
+open import Cute.HITs.Groupoid
+open import Cute.Algebra.Monoid
+open import Cute.Algebra.Group
+open import Cute.Algebra.Homomorphism
+
+-- The words made from elements of `A`, products and inverses. Two words are
+-- equal only if the laws of a group make them equal.
+data Word (A : Type ℓ) : Type ℓ where
+  letter : (a : A) → Word A
+  none : Word A
+  join : (x y : Word A) → Word A
+  flipped : (x : Word A) → Word A
+  join-assoc : (x y z : Word A) (i : 𝕀)
+               → Word A [ i = 0 ↦ join (join x y) z | i = 1 ↦ join x (join y z) ]
+  none-join : (x : Word A) (i : 𝕀) → Word A [ i = 0 ↦ join none x | i = 1 ↦ x ]
+  join-none : (x : Word A) (i : 𝕀) → Word A [ i = 0 ↦ join x none | i = 1 ↦ x ]
+  join-flipped : (x : Word A) (i : 𝕀) → Word A [ i = 0 ↦ join (flipped x) x | i = 1 ↦ none ]
+  words : (x y : Word A) (p q : x ≡ y) (i j : 𝕀)
+          → Word A [ i = 0 ↦ p j | i = 1 ↦ q j | j = 0 ↦ x | j = 1 ↦ y ]
+
+free-group (A : Type ℓ) : Group ℓ
+free-group <= split
+  .Element => Word A
+  .isSet-Element => words
+  .◌·◌ => join
+  .unit => none
+  .assoc x y z i => join-assoc x y z i
+  .unit-left x i => none-join x i
+  .unit-right x i => join-none x i
+  .inverses => left-inverses flipped (λ x i → join-flipped x i)
+
+word-prop {A : Type ℓ} {P : Word A → Type ℓ'} (h : (x : Word A) → isProp (P x))
+  (on-letter : (a : A) → P (letter a))
+  (on-none : P none)
+  (on-join : (x y : Word A) → P x → P y → P (join x y))
+  (on-flipped : (x : Word A) → P x → P (flipped x))
+  : (x : Word A) → P x
+word-prop => go
+  where
+    go : (x : Word A) → P x
+    go x <= elim x
+      (letter a) => on-letter a
+      none => on-none
+      (join x y) => on-join x y (go x) (go y)
+      (flipped x) => on-flipped x (go x)
+      (join-assoc x y z i) =>
+        isProp-over {Word A} {P} h (λ k → join-assoc x y z k)
+          (on-join (join x y) z (on-join x y (go x) (go y)) (go z))
+          (on-join x (join y z) (go x) (on-join y z (go y) (go z)))
+          i
+      (none-join x i) =>
+        isProp-over {Word A} {P} h (λ k → none-join x k) (on-join none x on-none (go x)) (go x) i
+      (join-none x i) =>
+        isProp-over {Word A} {P} h (λ k → join-none x k) (on-join x none (go x) on-none) (go x) i
+      (join-flipped x i) =>
+        isProp-over {Word A} {P} h (λ k → join-flipped x k)
+          (on-join (flipped x) x (on-flipped x (go x)) (go x))
+          on-none i
+      (words x y p q i j) =>
+        prop-line (λ m → PathP (λ n → P (words x y p q m n)) (go x) (go y))
+          (set-line (λ n → P (p n)) (isProp->isSet (h x)) (go x) (go y))
+          (λ n → go (p n))
+          (λ n → go (q n))
+          i j
+
+spelled {A : Type ℓ} (G : Group ℓ') (f : A → Element G.monoid) : Word A → Element G.monoid
+spelled w <= elim w
+  (letter a) => f a
+  none => G.unit
+  (join x y) => spelled G f x · spelled G f y
+  (flipped x) => inverse {G} (spelled G f x)
+  (join-assoc x y z i) => assoc (spelled G f x) (spelled G f y) (spelled G f z) i
+  (none-join x i) => unit-left (spelled G f x) i
+  (join-none x i) => unit-right (spelled G f x) i
+  (join-flipped x i) => inverse-left {G} (spelled G f x) i
+  (words x y p q i j) =>
+    G.isSet-Element (spelled G f x) (spelled G f y) (λ k → spelled G f (p k))
+      (λ k → spelled G f (q k))
+      i j
+
+spelling {A : Type ℓ} (G : Group ℓ') (f : A → Element G.monoid)
+  : Homomorphism (free-group A).monoid G.monoid
+spelling <= split
+  .map => spelled G f
+  .preserves-unit => refl
+  .preserves-product x y => refl
+
+-- The free group: a homomorphism from the group of words over `A` is the same
+-- as a function on `A`.
+words-are-free {A : Type ℓ} (G : Group ℓ')
+  : Homomorphism (free-group A).monoid G.monoid ≃ (A → Element G.monoid)
+words-are-free =>
+  isoToEquiv (λ g a → g.map (letter a)) (spelling G) (λ f → refl)
+    (λ g → homomorphism-path (funExt (only g)))
+  where
+    only : (g : Homomorphism (free-group A).monoid G.monoid) (x : Word A)
+      → spelled G (λ a → g.map (letter a)) x ≡ g.map x
+    only g x <= word-prop x
+      .h g x y => G.isSet-Element _ (g.map y)
+      g (letter a) => refl
+      g none => g.preserves-unit ⁻¹
+      g (join x y) | p q => (λ i → p i · q i) ∙ g.preserves-product x y ⁻¹
+      g (flipped x) | p => ap (inverse {G}) p ∙ preserves-inverse {free-group A} {G} g x ⁻¹

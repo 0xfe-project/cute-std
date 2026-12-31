@@ -1,0 +1,13 @@
+open import Builtin.Path
+
+-- A step of a chain: `a ≡⟨ p ⟩ b ≡⟨ q ⟩ c ∎` goes from `a` to `b` by `p`, and
+-- then to `c` by `q`.
+◌≡⟨◌⟩◌ {A : Type ℓ} (a : A) {b c : A} (p : a ≡ b) (q : b ≡ c) : a ≡ c
+◌≡⟨◌⟩◌ => p ∙ q
+
+-- The end of a chain.
+◌∎ {A : Type ℓ} (a : A) : a ≡ a
+◌∎ => refl
+
+left ◌∎ weaker than ◌≡◌
+right ◌≡⟨◌⟩◌ weaker than ◌≡◌ ◌∎

@@ -1,0 +1,134 @@
+open import Builtin.Path
+open import Builtin.Nat
+open import Builtin.Int
+open import Builtin.Integer
+open import Builtin.Bool
+open import Builtin.Unit public
+open import Cute.Reasoning.Goal public
+open import Builtin.Sum
+open import Builtin.If
+open import Builtin.List
+open import Cute.Data.Division
+open import Cute.Reasoning.Linear.Checking
+open import Cute.Reasoning.Linear.Reading
+open import Cute.Reasoning.Linear.Placing
+open import Cute.Reasoning.Linear.Following
+
+open ℤ
+
+namespace Dividing where
+  zero-number : Number
+  zero-number => count (exactly 0)
+
+  whole-of (a q r : Number) (m : ℕ) (bounds : Claim) : Claim
+  whole-of => claims (number-same a (plus (scale (pos (suc m)) q) r)) bounds
+
+  at-least-zero (r : Number) : Claim
+  at-least-zero => number-at-most zero-number r
+
+  no-more (m : ℕ) (r : Number) : Claim
+  no-more => number-at-most r (count (exactly m))
+
+  no-less (m : ℕ) (r : Number) : Claim
+  no-less => number-at-most (negated (count (exactly m))) r
+
+  no-more-than-zero (r : Number) : Claim
+  no-more-than-zero => number-at-most r zero-number
+
+  down (a : Number) : ℤ → Claim
+  down x <= elim x
+    (pos zero) => no-claim
+    (pos (suc m)) =>
+      let r = remainder a (pos (suc m)) in
+      whole-of a (quotient a (pos (suc m))) r m (claims (at-least-zero r) (no-more m r))
+    (negsuc m) => no-claim
+
+  bounds-by (upward downward : Bool) (m : ℕ) (r : Number) : Claim
+  bounds-by =>
+    if upward then claims (at-least-zero r) (no-more m r)
+    else if downward then claims (no-less m r) (no-more-than-zero r)
+    else claims (no-less m r) (no-more m r)
+
+  cut-off (ds : List Number) (a : Number) (fs : List Fact) : ℤ → Claim
+  cut-off x <= elim x
+    (pos zero) => no-claim
+    (pos (suc m)) =>
+      let r = cut-remainder a (pos (suc m)) in
+      whole-of a (cut-quotient a (pos (suc m))) r m
+        (bounds-by (settled-by ds fs (number-at-most zero-number a))
+          (settled-by ds fs (number-at-most a zero-number)) m r)
+    (negsuc m) => no-claim
+
+  divided : Lore
+  divided ds a fs <= elim a
+    ds (count c) fs => number-at-most zero-number (count c)
+    ds (below-zero c) fs => no-claim
+    ds (plus a b) fs => no-claim
+    ds (minus a b) fs => no-claim
+    ds (negated a) fs => no-claim
+    ds (scale x a) fs => no-claim
+    ds (scale-by a x) fs => no-claim
+    ds (quotient a x) fs => down a x
+    ds (remainder a x) fs => no-claim
+    ds (cut-quotient a x) fs => cut-off ds a fs x
+    ds (cut-remainder a x) fs => no-claim
+    ds (unknown k) fs => no-claim
+
+  down-true (ns : List ℕ) (is : List ℤ) (a : Number) : (x : ℤ) → claim ns is (down a x)
+  down-true x <= elim x
+    (pos zero) => ⋆
+    (pos (suc m)) => shares m (number-of ns is a)
+    (negsuc m) => ⋆
+
+  bounds-true (ns : List ℕ) (is : List ℤ) (a : Number) (m : ℕ)
+    : (upward downward : Bool) → (isTrue upward → 0 ≤ number-of ns is a)
+      → (isTrue downward → number-of ns is a ≤ 0)
+      → claim ns is
+          (whole-of a (cut-quotient a (pos (suc m))) (cut-remainder a (pos (suc m))) m
+            (bounds-by upward downward m (cut-remainder a (pos (suc m)))))
+  bounds-true upward downward up less <= elim upward downward
+    true downward up less => cut-upward m (number-of ns is a) (up ⋆)
+    false true up less => cut-downward m (number-of ns is a) (less ⋆)
+    false false up less => cut m (number-of ns is a)
+
+  cut-off-true (ns : List ℕ) (is : List ℤ) (ds : List Number) (a : Number) (fs : List Fact)
+    (all : All (value-list ns is ds) fs)
+    : (x : ℤ) → claim ns is (cut-off ds a fs x)
+  cut-off-true x <= elim x
+    (pos zero) => ⋆
+    (pos (suc m)) =>
+      bounds-true ns is a m (settled-by ds fs (number-at-most zero-number a))
+        (settled-by ds fs (number-at-most a zero-number))
+        (settled-by-true ns is ds fs all (number-at-most zero-number a))
+        (settled-by-true ns is ds fs all (number-at-most a zero-number))
+    (negsuc m) => ⋆
+
+  divided-true : True-lore divided
+  divided-true ns is ds fs all a <= elim a
+    ns is ds fs all (count c) => ⋆
+    ns is ds fs all (below-zero c) => ⋆
+    ns is ds fs all (plus a b) => ⋆
+    ns is ds fs all (minus a b) => ⋆
+    ns is ds fs all (negated a) => ⋆
+    ns is ds fs all (scale x a) => ⋆
+    ns is ds fs all (scale-by a x) => ⋆
+    ns is ds fs all (quotient a x) => down-true ns is a x
+    ns is ds fs all (remainder a x) => ⋆
+    ns is ds fs all (cut-quotient a x) => cut-off-true ns is ds a fs all x
+    ns is ds fs all (cut-remainder a x) => ⋆
+    ns is ds fs all (unknown k) => ⋆
+
+-- Proves a claim by linear arithmetic from the given facts: a single fact,
+-- nested pairs of facts, or `⋆` if there are none.
+linear {ns : List ℕ} {is : List ℤ} {given wanted : Claim} (h : claim ns is given)
+  {follows : Follows Dividing.divided given wanted}
+  : claim ns is wanted
+linear => follow Dividing.divided Dividing.divided-true ns is given wanted h follows
+
+-- A step of a proof: with the facts in `h`, it is enough to prove what is left.
+use {ns : List ℕ} {is : List ℤ} {given wanted left : Claim} (h : claim ns is given)
+  {follows : Follows Dividing.divided (claims given left) wanted}
+  : claim ns is wanted ▸ claim ns is left
+use =>
+  enough (λ rest →
+    follow Dividing.divided Dividing.divided-true ns is (claims given left) wanted (h , rest) follows)

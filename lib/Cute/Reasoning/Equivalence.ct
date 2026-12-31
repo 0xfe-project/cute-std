@@ -1,0 +1,13 @@
+open import Builtin.Equiv
+
+-- A step of a chain of equivalences: `A ≃⟨ d ⟩ B ≃⟨ e ⟩ C ≃∎` goes from `A` to
+-- `B` by `d`, and then to `C` by `e`.
+◌≃⟨◌⟩◌ (A : Type ℓ) {B : Type ℓ'} {C : Type ℓ''} (d : A ≃ B) (e : B ≃ C) : A ≃ C
+◌≃⟨◌⟩◌ => composeEquiv d e
+
+-- The end of a chain of equivalences.
+◌≃∎ (A : Type ℓ) : A ≃ A
+◌≃∎ => idEquiv A
+
+left ◌≃∎ weaker than ◌×◌ ◌→◌ ◌≡◌
+right ◌≃⟨◌⟩◌ weaker than ◌×◌ ◌→◌ ◌≡◌ ◌≃∎

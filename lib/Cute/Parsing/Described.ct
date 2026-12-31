@@ -1,0 +1,110 @@
+open import Builtin.Path
+open import Builtin.Nat
+open import Builtin.Bool
+open import Builtin.Empty
+open import Builtin.If
+open import Builtin.List
+open import Builtin.String
+open import Builtin.Sum
+open import Cute.Parsing.Signs
+open import Cute.Parsing.Characters
+open import Cute.Parsing.Reading
+open import Cute.Parsing.Rule
+
+-- A grammar as data, and the language it describes. Nothing here parses a text
+
+-- The holes that a grammar may use, with the innermost recursive rule first.
+data Holes : Type 1 where
+  no-holes : Holes
+  with-hole : (name : String) (B : Type 0) (Γ : Holes) → Holes
+
+-- One of the holes, and a function applied to its value.
+In-hole : Holes → Type 0 → Type 0
+In-hole Γ A <= elim Γ
+  no-holes A => Empty
+  (with-hole name B Γ) A => (B → A) ⊎ In-hole Γ A
+
+-- A grammar that returns an `A`. Each constructor corresponds to a function in `Cute.Parsing.Rule`.
+data Shape (Γ : Holes) (A : Type 0) : Type 1 where
+  one-token : (ts : List Sign) (f : Token → A) → Shape Γ A
+  nothing : (x : A) → Shape Γ A
+  what-of : {B : Type 0} (f : B → A) (b : Shape Γ B) → Shape Γ A
+  one-then-other : {B C : Type 0} (f : B → C → A) (b : Shape Γ B) (c : Shape Γ C) → Shape Γ A
+  one-or-another : (a b : Shape Γ A) → Shape Γ A
+  any-number : {B : Type 0} (f : List B → A) (b : Shape Γ B) → Shape Γ A
+  within : (from to : Sign) (a : Shape Γ A) → Shape Γ A
+  at-hole : (h : In-hole Γ A) → Shape Γ A
+  circle : (name : String) (a : Shape (with-hole name A Γ) A) → Shape Γ A
+
+-- Which tokens give which values: an element of `L ts x` is a way to read `ts` as `x`.
+Language : Type 0 → Type 1
+Language A => List Token → A → Type 0
+
+data No-languages : Type 1 where
+  no-languages : No-languages
+
+-- A language for each hole.
+Languages : Holes → Type 1
+Languages Γ <= elim Γ
+  no-holes => No-languages
+  (with-hole name B Γ) => Language B × Languages Γ
+
+number-of-token : Token → ℕ
+number-of-token (lexed n r text name skipped at first) => n
+
+role-of-token : Token → Role
+role-of-token (lexed n r text name skipped at first) => r
+
+-- A token with this role that matches one of these signs.
+Answers : Role → List Sign → Token → Type 0
+Answers r ts t => role-of-token t ≡ r × isTrue (is-one-of (number-of-token t) (numbers-of ts))
+
+a-token-of {A : Type 0} (ts : List Sign) (f : Token → A) : Language A
+a-token-of us x => (t : Token) × us ≡ [ t ] × Answers stands ts t × f t ≡ x
+
+no-token-for {A : Type 0} (a : A) : Language A
+no-token-for us x => us ≡ nil × a ≡ x
+
+made-by {A B : Type 0} (f : B → A) (L : Language B) : Language A
+made-by us x => (y : B) × L us y × f y ≡ x
+
+in-parts {A B C : Type 0} (f : B → C → A) (L : Language B) (M : Language C) : Language A
+in-parts us x =>
+  (vs ws : List Token) × (y : B) × (z : C) × vs ++ ws ≡ us × L vs y × M ws z × f y z ≡ x
+
+each-of {B : Type 0} (L : Language B) : Language (List B)
+each-of us ys <= elim ys
+  us nil => us ≡ nil
+  us (y ∷ ys) => (vs ws : List Token) × vs ++ ws ≡ us × L vs y × each-of L ws ys
+
+between-two {A : Type 0} (from to : Sign) (L : Language A) : Language A
+between-two us x =>
+  (t : Token) × (vs : List Token) × (u : Token) × t ∷ vs ++ [ u ] ≡ us × Answers opens [ from ] t × L vs x
+    × Answers closes [ to ] u
+
+in-hole {A : Type 0} : (Γ : Holes) → Languages Γ → In-hole Γ A → Language A
+in-hole Γ Ls h <= elim Γ h
+  no-holes Ls h => absurd h
+  (with-hole name B Γ) (L , Ls) (left f) => made-by f L
+  (with-hole name B Γ) (L , Ls) (right h) => in-hole Γ Ls h
+
+-- The language of `F` applied to itself this many times, starting from the empty language.
+turned {A : Type 0} (F : Language A → Language A) : ℕ → Language A
+turned k <= elim k
+  zero => λ us x → Empty
+  (suc k) => F (turned F k)
+
+-- The tokens that a grammar describes, with the value of each way to read them.
+-- A recursive rule may be unfolded any number of times.
+describes : {Γ : Holes} {A : Type 0} → Shape Γ A → Languages Γ → Language A
+describes g Ls <= elim g
+  (one-token ts f) Ls => a-token-of ts f
+  (nothing x) Ls => no-token-for x
+  (what-of B f b) Ls => made-by f (describes b Ls)
+  (one-then-other B C f b c) Ls => in-parts f (describes b Ls) (describes c Ls)
+  (one-or-another a b) Ls => λ us x → describes a Ls us x ⊎ describes b Ls us x
+  (any-number B f b) Ls => made-by f (each-of (describes b Ls))
+  (within from to a) Ls => between-two from to (describes a Ls)
+  (at-hole h) Ls => in-hole _ Ls h
+  (circle name a) Ls =>
+    λ us x → (k : ℕ) × turned (λ L → describes a (L , Ls)) k us x

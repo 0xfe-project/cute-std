@@ -1,0 +1,561 @@
+open import Builtin.Nat
+open import Builtin.Bool
+open import Builtin.Unit
+open import Builtin.If
+open import Builtin.List
+open import Builtin.Rune
+open import Builtin.String
+open import Builtin.Integer
+open import Cute.Parsing.Signs
+open import Cute.Parsing.Characters
+open import Cute.Parsing.Reading
+
+-- A kind of token: its name, what it starts with, the rule for its characters,
+-- and the names of the kinds that take precedence when a text matches both.
+data Lexeme : Type 0 where
+  lexeme : (name : String) (starts : Start) (first : Group) (skims : Skim) (but : List String) → Lexeme
+
+name-of : Lexeme → String
+name-of (lexeme n s g c but) => n
+
+-- The signs that a grammar uses, divided into those that stand alone, opening
+-- brackets and closing brackets, and its kinds of tokens.
+data Lexis : Type 0 where
+  lexis : (alone openers closers : List Sign) (kinds : List Lexeme) → Lexis
+
+no-lexis : Lexis
+no-lexis => lexis nil nil nil nil
+
+same-kind : Lexeme → Lexeme → Bool
+same-kind a b => same-text (name-of a) (name-of b)
+
+of-both : Lexis → Lexis → Lexis
+of-both (lexis ss os cs ks) (lexis ss' os' cs' ks') =>
+  lexis (union same-sign ss ss') (union same-sign os os') (union same-sign cs cs') (union same-kind ks ks')
+
+-- A part of a grammar that returns an `A`, together with its clashes.
+data Part (A : Type 0) (clashes : List Clash) : Type 0 where
+  part : (s : Seen) (l : Unit → Lexis) (made : Seek → Side A) → Part A clashes
+
+-- A rule reads part of a text and returns an `A`. It is a `Part` without
+-- clashes. Every function that combines rules takes rules and returns a `Part`,
+-- so an ambiguity is reported exactly where it is introduced. No text is read
+-- twice, so there are no functions for backtracking or for lookahead.
+Rule : Type 0 → Type 0
+Rule A => Part A nil
+
+seen-of {A : Type 0} : Rule A → Seen
+seen-of (part s l m) => s
+
+lexis-of {A : Type 0} : Rule A → Lexis
+lexis-of (part s l m) => l ⋆
+
+made-of {A : Type 0} : Rule A → Seek → Side A
+made-of (part s l m) => m
+
+order parts
+order gifts weaker than parts
+order choices weaker than gifts parts
+right ◌⨟◌ in parts
+right ◌*>◌ in parts
+right ◌<*◌ in parts
+right ◌<$>◌ in gifts
+right ◌<$◌ in gifts
+right ◌∣◌ in choices
+none ◌but-not◌ in parts
+
+no-signs : Group
+no-signs => grouped nil
+
+side-in-turn {A B C : Type 0} (f : A → B → C) (seek : Seek) (a : Side A) (b : Side B) : Side C
+side-in-turn =>
+  let next : Group = both-groups (starts-of b) (unsaid (late-of b)) in
+  let late : Group =
+    if is-single a then both-groups (late-of a) (unsaid (starts-of b))
+    else if is-empty a then both-groups (late-of a) (late-of b)
+    else late-of a in
+  let idle : Maybe C = given-both f (idle-of a) (idle-of b) in
+  side false (if is-empty a then both-groups (starts-of a) (starts-of b) else starts-of a) no-signs (λ u → late)
+    (both (is-empty a) (is-empty b)) (λ u → idle)
+    (λ whole stop s → in-turn f next (reads-of a) (reads-of b) whole stop s)
+    (λ c → scanning-in-turn f (scans-of a) (scans-of b) c) (λ c → skimming-in-turn a b c)
+
+-- `a`, then `b`. The result is `f` applied to both values.
+together {A B C : Type 0} (f : A → B → C) (a : Rule A) (b : Rule B) : Part C (in-sequence (seen-of a) (seen-of b)).2
+together =>
+  let l : Lexis = of-both (lexis-of a) (lexis-of b) in
+  part (in-sequence (seen-of a) (seen-of b)).1 (λ u → l)
+    (λ seek → side-in-turn f seek (made-of a seek) (made-of b seek))
+
+-- `a`, then `b`. The result is the pair of both values.
+◌⨟◌ {A B : Type 0} (a : Rule A) (b : Rule B) : Part (A × B) (in-sequence (seen-of a) (seen-of b)).2
+◌⨟◌ => together {A} {B} {A × B} (λ x y → (x , y)) a b
+
+-- `a`, then `b`. The result is the value of `b`.
+◌*>◌ {A B : Type 0} (a : Rule A) (b : Rule B) : Part B (in-sequence (seen-of a) (seen-of b)).2
+◌*>◌ => together (λ x y → y) a b
+
+-- `a`, then `b`. The result is the value of `a`.
+◌<*◌ {A B : Type 0} (a : Rule A) (b : Rule B) : Part A (in-sequence (seen-of a) (seen-of b)).2
+◌<*◌ => together (λ x y → x) a b
+
+side-giving {A B : Type 0} (f : Maybe A → Maybe B) (a : Side A) : Side B
+side-giving =>
+  let idle : Maybe B = f (idle-of a) in
+  side (is-single a) (starts-of a) (alone-of a) (λ u → late-of a) (is-empty a) (λ u → idle)
+    (giving f (reads-of a)) (scanning-giving f (scans-of a)) (skims-of a)
+
+given-from {A B : Type 0} (f : Maybe A → Maybe B) (clashes : List Clash) (a : Rule A) : Part B clashes
+given-from => part (seen-of a) (λ u → lexis-of a) (λ seek → side-giving f (made-of a seek))
+
+changed {A B : Type 0} (f : Maybe A → Maybe B) (a : Rule A) : Rule B
+changed => given-from f nil a
+
+-- `a`, with `f` applied to its value.
+◌<$>◌ {A B : Type 0} (f : A → B) (a : Rule A) : Rule B
+◌<$>◌ => changed (given f) a
+
+-- `a`, with its value replaced by `b`.
+◌<$◌ {A B : Type 0} (b : B) (a : Rule A) : Rule B
+◌<$◌ => changed (given (λ x → b)) a
+
+side-spanned {A : Type 0} (a : Side A) : Side (Span × A)
+side-spanned =>
+  side (is-single a) (starts-of a) (alone-of a) (λ u → late-of a) (is-empty a) (λ u → given (λ x → (nowhere-read , x)) (idle-of a))
+    (spanning (reads-of a)) (scanning-giving (given (λ x → (nowhere-read , x))) (scans-of a)) (skims-of a)
+
+-- `a`, with its value paired with the range of tokens it was read from.
+spanned {A : Type 0} (a : Rule A) : Rule (Span × A)
+spanned => part (seen-of a) (λ u → lexis-of a) (λ seek → side-spanned (made-of a seek))
+
+-- `a`, but with the value `x` if something that `a` needs is missing. The
+-- surrounding rules then continue as if there had been no mistake.
+instead {A : Type 0} (x : A) (a : Rule A) : Rule A
+instead => changed (given-or x) a
+
+-- If `a` needs something and none of it is present, report that under a single name before reading `a`.
+asking-first {A : Type 0} (seek : Seek) (starts : Group) (a : Side A) : Reader A
+asking-first whole stop s =>
+  if either (fits starts s) (both (is-empty a) (either (fits-any stop s) (ended s))) then reads-of a whole stop s
+  else reads-of a whole stop (asked seek (starts ∷ late-of a ∷ when (is-empty a) stop) stop s)
+
+side-named {A : Type 0} (name : String) (seek : Seek) (a : Side A) : Side A
+side-named =>
+  let starts : Group = called name (starts-of a) in
+  side (is-single a) starts (alone-of a) (λ u → late-of a) (is-empty a) (λ u → idle-of a) (asking-first seek starts a) (scans-of a)
+    (skims-of a)
+
+-- `a`, but error messages use this name instead of listing everything that `a` can start with.
+named {A : Type 0} (name : String) (a : Rule A) : Rule A
+named => part (seen-of a) (λ u → lexis-of a) (λ seek → side-named name seek (made-of a seek))
+
+side-one-or-other {A : Type 0} (seek : Seek) (a b : Side A) : Side A
+side-one-or-other =>
+  let late : Group = both-groups (late-of a) (late-of b) in
+  let idle : Maybe A = if is-empty a then idle-of a else idle-of b in
+  side (both (is-single a) (is-single b)) (both-groups (starts-of a) (starts-of b))
+    (both-groups (alone-of a) (alone-of b)) (λ u → late) (either (is-empty a) (is-empty b)) (λ u → idle)
+    (one-or-other seek a b) (scanning-one-or-other a b) (skimming-one-or-other a b)
+
+-- `a` or `b`.
+◌∣◌ {A : Type 0} (a b : Rule A) : Part A (in-choice (seen-of a) (seen-of b)).2
+◌∣◌ =>
+  let l : Lexis = of-both (lexis-of a) (lexis-of b) in
+  part (in-choice (seen-of a) (seen-of b)).1 (λ u → l)
+    (λ seek → side-one-or-other seek (made-of a seek) (made-of b seek))
+
+-- Reads nothing, and returns `x`.
+nothing-but {A : Type 0} (x : A) : Rule A
+nothing-but =>
+  part read-none (λ u → no-lexis) (λ seek →
+      side false no-signs no-signs (λ u → no-signs) true (λ u → just x) (λ whole stop s → gives (just x) s)
+        (λ c → scanned (just x) nil c) (λ c → goes-to c))
+
+-- Zero or one.
+maybe {A : Type 0} (a : Rule A) : Part (Maybe A) (in-choice read-none (seen-of a)).2
+maybe =>
+  part (in-choice read-none (seen-of a)).1 (λ u → lexis-of a)
+    (λ seek →
+      side-one-or-other seek (made-of (nothing-but none) seek)
+        (side-giving (given (λ x → just x)) (made-of a seek)))
+
+side-many {A : Type 0} (seek : Seek) (a : Side A) : Side (List A)
+side-many => side false (starts-of a) no-signs (λ u → late-of a) true (λ u → just nil) (as-many seek a) (scanning-many a) (skimming-many a)
+
+-- Zero or more.
+many {A : Type 0} (a : Rule A) : Part (List A) (again-and-again (seen-of a)).2
+many =>
+  part (again-and-again (seen-of a)).1 (λ u → lexis-of a) (λ seek → side-many seek (made-of a seek))
+
+one-or-more : Seen → Seen × List Clash
+one-or-more s => ((in-sequence s (again-and-again s).1).1 , (again-and-again s).2 ++ (in-sequence s (again-and-again s).1).2)
+
+-- One or more: `a ⨟ many a`.
+many1 {A : Type 0} (a : Rule A) : Part (List A) (one-or-more (seen-of a)).2
+many1 =>
+  part (one-or-more (seen-of a)).1 (λ u → lexis-of a)
+    (λ seek → let one : Side A = made-of a seek in side-in-turn ◌∷◌ seek one (side-many seek one))
+
+one-or-more-by : (mark a : Seen) → Seen × List Clash
+one-or-more-by mark a =>
+  let more : Seen × List Clash = in-sequence mark a in
+  let all : Seen × List Clash = again-and-again more.1 in
+  let whole : Seen × List Clash = in-sequence a all.1 in
+  whole.1 , more.2 ++ all.2 ++ whole.2
+
+-- One or more, separated by `mark`: `a ⨟ many (mark *> a)`.
+many1-by {A B : Type 0} (mark : Rule B) (a : Rule A) : Part (List A) (one-or-more-by (seen-of mark) (seen-of a)).2
+many1-by =>
+  let l : Lexis = of-both (lexis-of mark) (lexis-of a) in
+  part (one-or-more-by (seen-of mark) (seen-of a)).1 (λ u → l)
+    (λ seek →
+      let one : Side A = made-of a seek in
+      side-in-turn ◌∷◌ seek one
+        (side-many seek (side-in-turn (λ x y → y) seek (made-of mark seek) one)))
+
+any-seen {A : Type 0} : List (Rule A) → Seen × List Clash
+any-seen as <= elim as
+  nil => read-one nil , nil
+  (a ∷ as) =>
+    let others : Seen × List Clash = any-seen as in
+    let all : Seen × List Clash = in-choice (seen-of a) others.1 in
+    all.1 , all.2 ++ others.2
+
+any-lexis {A : Type 0} : List (Rule A) → Lexis
+any-lexis as <= elim as
+  nil => no-lexis
+  (a ∷ as) => of-both (lexis-of a) (any-lexis as)
+
+side-nowhere {A : Type 0} (seek : Seek) : Side A
+side-nowhere =>
+  side true no-signs no-signs (λ u → no-signs) false (λ u → none) (λ whole stop s → gives none s) nothing-scanned nothing-skimmed
+
+any-side {A : Type 0} (seek : Seek) : List (Rule A) → Side A
+any-side as <= elim as
+  nil => side-nowhere seek
+  (a ∷ nil) => made-of a seek
+  (a ∷ b ∷ as) => side-one-or-other seek (made-of a seek) (any-side seek (b ∷ as))
+
+-- One of these.
+any-of {A : Type 0} (as : List (Rule A)) : Part A (any-seen as).2
+any-of => part (any-seen as).1 (λ u → any-lexis as) (λ seek → any-side seek as)
+
+between-operands {A : Type 0} (ops : List (Rule (A → A → A))) (tm : Rule A) : Seen × List Clash
+between-operands =>
+  let rest : Seen × List Clash = one-or-more-by (any-seen ops).1 (seen-of tm) in
+  rest.1 , (any-seen ops).2 ++ rest.2
+
+from-the-left {A : Type 0} : A → List ((A → A → A) × A) → A
+from-the-left x f <= elim f
+  x nil => x
+  x ((f , y) ∷ rest) => from-the-left (f x y) rest
+
+from-the-right {A : Type 0} : A → List ((A → A → A) × A) → A
+from-the-right x f <= elim f
+  x nil => x
+  x ((f , y) ∷ rest) => f x (from-the-right y rest)
+
+operated {A : Type 0} (put : A → List ((A → A → A) × A) → A) (ops : List (Rule (A → A → A))) (tm : Rule A)
+  : Part A (between-operands ops tm).2
+operated =>
+  let l : Lexis = of-both (any-lexis ops) (lexis-of tm) in
+  part (between-operands ops tm).1 (λ u → l)
+    (λ seek →
+      let one : Side A = made-of tm seek in
+      side-in-turn put seek one
+        (side-many seek (side-in-turn (λ f y → f , y) seek (any-side seek ops) one)))
+
+-- `tm` with these left-associative operators, which all have the same precedence: `a - b - c` is
+-- `(a - b) - c`. Operators that bind more tightly belong in `tm`.
+infixL {A : Type 0} (ops : List (Rule (A → A → A))) (tm : Rule A) : Part A (between-operands ops tm).2
+infixL => operated from-the-left ops tm
+
+-- The same, but right-associative: `a ^ b ^ c` is `a ^ (b ^ c)`.
+infixR {A : Type 0} (ops : List (Rule (A → A → A))) (tm : Rule A) : Part A (between-operands ops tm).2
+infixR => operated from-the-right ops tm
+
+many-before (op a : Seen) : Seen × List Clash
+many-before =>
+  let ops : Seen × List Clash = again-and-again op in
+  let whole : Seen × List Clash = in-sequence ops.1 a in
+  whole.1 , ops.2 ++ whole.2
+
+many-after (a op : Seen) : Seen × List Clash
+many-after =>
+  let ops : Seen × List Clash = again-and-again op in
+  let whole : Seen × List Clash = in-sequence a ops.1 in
+  whole.1 , ops.2 ++ whole.2
+
+nearest-first {A : Type 0} : List (A → A) → A → A
+nearest-first fs x <= elim fs
+  nil x => x
+  (f ∷ fs) x => f (nearest-first fs x)
+
+one-after-another {A : Type 0} (x : A) : List (A → A) → A
+one-after-another fs <= elim fs
+  nil => x
+  (f ∷ fs) => one-after-another (f x) fs
+
+-- `tm` with any number of these prefix operators.
+prefix {A : Type 0} (ops : List (Rule (A → A))) (tm : Rule A)
+  : Part A ((any-seen ops).2 ++ (many-before (any-seen ops).1 (seen-of tm)).2)
+prefix =>
+  let l : Lexis = of-both (any-lexis ops) (lexis-of tm) in
+  part (many-before (any-seen ops).1 (seen-of tm)).1 (λ u → l)
+    (λ seek → side-in-turn nearest-first seek (side-many seek (any-side seek ops)) (made-of tm seek))
+
+-- `tm` with any number of these postfix operators.
+postfix {A : Type 0} (ops : List (Rule (A → A))) (tm : Rule A)
+  : Part A ((any-seen ops).2 ++ (many-after (seen-of tm) (any-seen ops).1).2)
+postfix =>
+  let l : Lexis = of-both (lexis-of tm) (any-lexis ops) in
+  part (many-after (seen-of tm) (any-seen ops).1).1 (λ u → l)
+    (λ seek → side-in-turn one-after-another seek (made-of tm seek) (side-many seek (any-side seek ops)))
+
+-- One character from these ranges.
+one-rune (ts : List Sign) : Rule Rune
+one-rune =>
+  part (read-one ts) (λ u → lexis ts nil nil nil)
+    (λ seek →
+      side true (grouped ts) (grouped ts) (λ u → no-signs) false (λ u → none) (λ whole stop s → gives none s) (scanning-one (grouped ts))
+        (skimming-one (grouped ts)))
+
+without-rune (c : ℕ) : List Sign → List Sign
+without-rune ts <= elim ts
+  nil => nil
+  (word t ∷ ts) => word t ∷ without-rune c ts
+  (kind n ∷ ts) => kind n ∷ without-rune c ts
+  (range a b ∷ ts) =>
+    if both (a ℕ.≤? c) (c ℕ.≤? b)
+    then when (suc a ℕ.≤? c) [ range a (c ℕ.∸ 1) ] ++ when (suc c ℕ.≤? b) [ range (suc c) b ] ++ ts
+    else (range a b ∷ without-rune c ts)
+
+without-runes : List Rune → List Sign → List Sign
+without-runes cs ts <= elim cs
+  nil ts => ts
+  (c ∷ cs) ts => without-runes cs (without-rune (Rune.code c) ts)
+
+-- A character with a code between `from` and `to`, except those in `but`.
+coded (from to : ℕ) (but : String) : Rule Rune
+coded => one-rune (without-runes (String.runes but) [ range from to ])
+
+-- A character between these two, inclusive: `between '0' '9'`.
+between (from to : Rune) : Rule Rune
+between => coded (Rune.code from) (Rune.code to) ""
+
+-- This exact character.
+char (c : Rune) : Rule Rune
+char => between c c
+
+-- Any character except these.
+any-but (those : String) : Rule Rune
+any-but => coded 0 last-code those
+
+digit : Rule Rune
+digit => between '0' '9'
+
+letter : Rule Rune
+letter => between 'a' 'z' ∣ between 'A' 'Z'
+
+seen-as : List Rune → Seen
+seen-as cs <= elim cs
+  nil => read-none
+  (c ∷ cs) => read-one [ range (Rune.code c) (Rune.code c) ]
+
+range-of : List Rune → List Sign
+range-of cs <= elim cs
+  nil => nil
+  (c ∷ cs) => [ range (Rune.code c) (Rune.code c) ]
+
+skimming-all : List Rune → Skim
+skimming-all rs c <= elim rs
+  nil c => goes-to c
+  (r ∷ rs) c =>
+    if fits-at (grouped (range-of [ r ])) c then skimming-all rs (next c) else stuck (range-of [ r ]) c none
+
+as-scanned {A : Type 0} (x : A) : Skimmed → Scanned A
+as-scanned s <= elim s
+  (goes-to c) => scanned (just x) nil c
+  (stuck wanted c before) => scanned none wanted c
+
+-- These exact characters, in this order.
+text (t : String) : Rule String
+text =>
+  part (seen-as (String.runes t)) (λ u → lexis (range-of (String.runes t)) nil nil nil)
+    (λ seek →
+      side false (grouped (range-of (String.runes t))) no-signs (λ u → no-signs) (same-text t "") (λ u → if same-text t "" then just t else none)
+        (λ whole stop s → gives none s)
+        (λ c → as-scanned t (skimming-all (String.runes t) c)) (skimming-all (String.runes t)))
+
+one-of (ts : List Sign) (ks : List Lexeme) : Rule Token
+one-of =>
+  part (read-one ts) (λ u → lexis ts nil nil ks)
+    (λ seek → side true (grouped ts) no-signs (λ u → no-signs) false (λ u → none) (taking seek (grouped ts)) nothing-scanned nothing-skimmed)
+
+-- A token whose text is this word, whatever its kind.
+key (t : String) : Rule Token
+key => one-of [ word t ] nil
+
+-- One of these words.
+keys (ts : List String) : Rule Token
+keys => one-of (each (λ t → word t) ts) nil
+
+-- A token that does not occur in the text, but is inserted before the grammar reads the tokens.
+mark (name : String) : Rule Token
+mark => one-of [ kind name ] nil
+
+no-characters : List Sign → List Clash
+no-characters ts <= elim ts
+  nil => nil
+  (word t ∷ ts) => is-no-character (word t) ∷ no-characters ts
+  (kind n ∷ ts) => is-no-character (kind n) ∷ no-characters ts
+  (range a b ∷ ts) => no-characters ts
+
+-- The recursive rules that are still open.
+unclosed : List Owed → List Clash
+unclosed ds <= elim ds
+  nil => nil
+  (not-starting-with n blame ts ∷ ds) => unclosed ds
+  (not-going-on-at n ts ∷ ds) => unclosed ds
+  (not-going-on-into n m ∷ ds) => unclosed ds
+  (not-empty n ∷ ds) => is-no-character (kind n) ∷ unclosed ds
+
+-- The problems of a rule for the characters of a token.
+in-a-token : String → Seen → Lexis → List Clash
+in-a-token name s (lexis ss os cs ks) =>
+  when (may-end-empty s) [ may-be-empty name ] ++ no-characters (ss ++ os ++ cs) ++ unclosed (owed-of s)
+
+nowhere-sought : Seek
+nowhere-sought t => 0
+
+token-of {A : Type 0} (name : String) (a : Rule A) : Rule Token
+token-of =>
+  let characters : Side A = made-of a nowhere-sought in
+  one-of [ kind name ]
+    [ lexeme name (starts-seen (seen-of a)) (starts-of characters)
+        (skims-of characters)
+        nil ]
+
+value-scanned {A : Type 0} : Scanned A → Maybe A
+value-scanned (scanned x wanted c) => x
+
+text-in : Token → String
+text-in (lexed n r text name skipped at first) => text
+
+read-in {A : Type 0} (scan : Scan A) : Maybe Token → Maybe A
+read-in m <= elim m
+  none => none
+  (just t) => value-scanned (scan (at-byte (text-in t) 0))
+
+-- A kind of token, given by its name and the rule for its characters. A token extends as far as its
+-- rule matches. If several kinds match, the longest token is chosen. If it has the same length as a
+-- `key` of the grammar, the `key` is chosen.
+token {A : Type 0} (name : String) (a : Rule A) : Part Token (in-a-token name (seen-of a) (lexis-of a))
+token => given-from (λ t → t) (in-a-token name (seen-of a) (lexis-of a)) (token-of name a)
+
+-- The same, but it returns the value of the rule for its characters.
+literal {A : Type 0} (name : String) (a : Rule A) : Part A (in-a-token name (seen-of a) (lexis-of a))
+literal =>
+  given-from (read-in (scans-of (made-of a nowhere-sought))) (in-a-token name (seen-of a) (lexis-of a))
+    (token-of name a)
+
+yielding : List String → List Lexeme → List Lexeme
+yielding others ks <= elim ks
+  others nil => nil
+  others (lexeme n s g c but ∷ ks) => lexeme n s g c (others ++ but) ∷ yielding others ks
+
+yielding-to : Lexis → Lexis → Lexis
+yielding-to (lexis ss os cs ks) (lexis ss' os' cs' ks') =>
+  lexis ss os cs (yielding (each name-of ks') ks ++ ks')
+
+-- `a`, except that a token that is also a `b` counts as a `b`.
+◌but-not◌ {A B : Type 0} (a : Rule A) (b : Rule B) : Rule A
+◌but-not◌ =>
+  let l : Lexis = yielding-to (lexis-of a) (lexis-of b) in
+  part (seen-of a) (λ u → l) (made-of a)
+
+enclosing {A : Type 0} (from to : Sign) (a : Rule A) : Rule A
+enclosing =>
+  let l : Lexis = of-both (lexis nil [ from ] [ to ] nil) (lexis-of a) in
+  part (bracketed from (seen-of a))
+    (λ u → l)
+    (λ seek →
+      side false (grouped [ from ]) no-signs (λ u → no-signs) false (λ u → none)
+        (between-brackets seek (grouped [ from ]) (grouped [ to ]) (reads-of (made-of a seek)))
+        nothing-scanned nothing-skimmed)
+
+-- `a` between two brackets. A mistake inside stays inside, and the whole counts as one token outside.
+inside {A : Type 0} (from to : String) (a : Rule A) : Rule A
+inside => enclosing (word from) (word to) a
+
+-- A reference to a recursive rule that returns an `A`, for use inside the rule itself.
+data Hole (A : Type 0) (name : String) : Type 0 where
+  hole : (made : Side A) → Hole A name
+
+side-of-hole {A : Type 0} {name : String} : Hole A name → Side A
+side-of-hole (hole m) => m
+
+-- The rule that this hole refers to.
+the {A : Type 0} {name : String} (h : Hole A name) : Rule A
+the => part (at-circle name) (λ u → no-lexis) (λ seek → side-of-hole h)
+
+unread-yet {A : Type 0} : Side A
+unread-yet => side false no-signs no-signs (λ u → no-signs) false (λ u → none) (λ whole stop s → gives none s) nothing-scanned nothing-skimmed
+
+reading-by {A : Type 0} (r : Reader A) (c : Scan A) (k : Skim) (a : Side A) : Side A
+reading-by => side (is-single a) (starts-of a) (alone-of a) (λ u → late-of a) (is-empty a) (λ u → idle-of a) r c k
+
+guarded {A : Type 0} (known : Side A) (r : Reader A) (c : Scan A) (k : Skim) : Side A
+guarded => reading-by (further-on (signs-in (starts-of known)) r) c k known
+
+-- Unfolds a recursive rule each time it is read. `most` is larger than the number of tokens that
+-- remain, because the last unfolding may find no token and must be able to report that.
+turning {A : Type 0} (turn : Side A → Side A) (known : Side A) : (most : ℕ) → Side A
+turning most <= elim most
+  zero => unread-yet
+  (suc n) =>
+    guarded known (λ whole stop s → reads-of (turn (turning turn known n)) whole stop s)
+      (λ c → scans-of (turn (turning turn known n)) c) (λ c → skims-of (turn (turning turn known n)) c)
+
+-- The first unfoldings. Each is made when it is first needed, and then kept.
+turns-ahead {A : Type 0} (turn : Side A → Side A) (known : Side A) : (ahead : ℕ) → Side A
+turns-ahead ahead <= elim ahead
+  zero =>
+    guarded known (λ whole stop s → reads-of (turning turn known (suc (remaining s))) whole stop s)
+      (λ c → scans-of (turning turn known (suc (remains-at c))) c)
+      (λ c → skims-of (turning turn known (suc (remains-at c))) c)
+  (suc n) =>
+    let next : Side A = turn (turns-ahead turn known n) in
+    guarded known (λ whole stop s → reads-of next whole stop s) (λ c → scans-of next c)
+      (λ c → skims-of next c)
+
+-- What one unfolding already tells about a recursive rule. The rule may occur after its own first token.
+going-round {A : Type 0} (a : Side A) : Side A
+going-round =>
+  let late : Group = both-groups (late-of a) (unsaid (starts-of a)) in
+  side (is-single a) (starts-of a) (alone-of a) (λ u → late) (is-empty a) (λ u → idle-of a) (reads-of a) (scans-of a)
+    (skims-of a)
+
+side-turned {A : Type 0} (turn : Side A → Side A) : Side A
+side-turned =>
+  let known : Side A = going-round (turn unread-yet) in
+  let first : Side A = turn (turns-ahead turn known 1000) in
+  reading-by (beginning (λ whole stop s → reads-of first whole stop s)) (λ c → scans-of first c)
+    (λ c → skims-of first c) known
+
+-- A recursive rule: in `rec "expression" λ e → …`, `the e` is the whole rule.
+-- The name is used in error messages and in clashes.
+rec {A : Type 0} (name : String) (f : Hole A name → Rule A) : Part A (in-circle name (seen-of (f (hole unread-yet)))).2
+rec =>
+  let l : Lexis = lexis-of (f (hole unread-yet)) in
+  part (in-circle name (seen-of (f (hole unread-yet)))).1 (λ u → l)
+    (λ seek → side-turned (λ h → made-of (f (hole h)) seek))
+
+-- `f` with its hole filled by `a`. This lets a rule meant for the inside of a `rec` be used outside it.
+fill {A B : Type 0} {name : String} (a : Rule A) (f : Hole A name → Rule B)
+  : Part B (in-filling name (seen-of a) (seen-of (f (hole unread-yet)))).2
+fill =>
+  let l : Lexis = of-both (lexis-of a) (lexis-of (f (hole unread-yet))) in
+  part (in-filling name (seen-of a) (seen-of (f (hole unread-yet)))).1
+    (λ u → l)
+    (λ seek → made-of (f (hole (made-of a seek))) seek)

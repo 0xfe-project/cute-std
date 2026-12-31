@@ -1,0 +1,279 @@
+open import Builtin.Path
+open import Builtin.Nat
+open import Builtin.Int
+open import Builtin.Bool
+open import Builtin.List renaming (◌++◌ to ◌followed-by◌)
+open import Builtin.If
+open import Builtin.Integer renaming (◌<◌ to ◌<ᶻ◌; ◌≤◌ to ◌≤ᶻ◌)
+open import Builtin.String
+open import Cute.Program.Language
+open import Cute.Program.Meaning
+open import Cute.Program.Code
+open import Cute.Program.Verified
+
+open String
+
+Naming : Type 0
+Naming => ℕ → String
+
+named : List String → ℕ → Naming
+named ts n i <= elim ts
+  nil n i => "x" ++ decimal i
+  (t ∷ ts) n i => if n ℕ.≟ i then t else named ts (suc n) i
+
+type : Scalar → String
+type s <= elim s
+  int32 => "int32_t"
+  int64 => "int64_t"
+  uint32 => "uint32_t"
+  uint64 => "uint64_t"
+
+constant : Scalar → String
+constant s <= elim s
+  int32 => "INT32_C"
+  int64 => "INT64_C"
+  uint32 => "UINT32_C"
+  uint64 => "UINT64_C"
+
+-- C has no negative literals, so the smallest number is written as minus the largest, minus one.
+literal (t : Scalar) (n : ℤ) : String
+literal <= elim n
+  | pos m => constant t ++ "(" ++ decimal m ++ ")"
+  | negsuc m => "(-" ++ constant t ++ "(" ++ decimal m ++ ") - 1)"
+
+infixed (a op b : String) : String
+infixed => "(" ++ a ++ " " ++ op ++ " " ++ b ++ ")"
+
+term {t : Scalar} (x : Naming) : Term Here t → String
+term y <= elim y
+  (variable y) => x y
+  (# n) => literal t n
+  (a + b) => infixed (term x a) "+" (term x b)
+  (a - b) => infixed (term x a) "-" (term x b)
+  (a * b) => infixed (term x a) "*" (term x b)
+  (a / b) => infixed (term x a) "/" (term x b)
+  (a % b) => infixed (term x a) "%" (term x b)
+  (size◌ s xs) => "(" ++ type t ++ ")" ++ x xs ++ "_length"
+  (◌!◌ s xs i) => x xs ++ "[" ++ term x i ++ "]"
+  (◌!old◌ s xs i) => ""
+
+condition (x : Naming) : Test Here → String
+condition t <= elim t
+  (◌<◌ t a b) => infixed (term x a) "<" (term x b)
+  (◌≤◌ t a b) => infixed (term x a) "<=" (term x b)
+  (◌==◌ t a b) => infixed (term x a) "==" (term x b)
+  (◌≠◌ t a b) => infixed (term x a) "!=" (term x b)
+  (p and q) => infixed (condition x p) "&&" (condition x q)
+  (p or q) => infixed (condition x p) "||" (condition x q)
+
+-- Numbers in a contract are unbounded, and need no casts.
+exact {t : Scalar} (x : Naming) : Term Here t → String
+exact y <= elim y
+  (variable y) => x y
+  (# n) => signed n
+  (a + b) => infixed (exact x a) "+" (exact x b)
+  (a - b) => infixed (exact x a) "-" (exact x b)
+  (a * b) => infixed (exact x a) "*" (exact x b)
+  (a / b) => infixed (exact x a) "/" (exact x b)
+  (a % b) => infixed (exact x a) "%" (exact x b)
+  (size◌ s xs) => x xs ++ "_length"
+  (◌!◌ s xs i) => x xs ++ "[" ++ exact x i ++ "]"
+  (◌!old◌ s xs i) => "\\at(" ++ x xs ++ "[\\at(" ++ exact x i ++ ", Here)], Pre)"
+
+-- A bound variable is numbered by its depth, with a name that the program does not use.
+said (x : Naming) (depth : ℕ) : Claim Here → String
+said c <= elim c
+  (◌<◌ t a b) => infixed (exact x a) "<" (exact x b)
+  (◌≤◌ t a b) => infixed (exact x a) "<=" (exact x b)
+  (◌==◌ t a b) => infixed (exact x a) "==" (exact x b)
+  (◌≠◌ t a b) => infixed (exact x a) "!=" (exact x b)
+  (p and q) => infixed (said x depth p) "&&" (said x depth q)
+  (p or q) => infixed (said x depth p) "||" (said x depth q)
+  (p ⇒ q) => infixed (said x depth p) "==>" (said x depth q)
+  always => "\\true"
+  (every p) =>
+    let y = 1000000 ℕ.+ depth in
+    let k = "k" ++ decimal depth in
+    "(\\forall integer " ++ k ++ "; " ++ said (put x y k) (suc depth) (p (variable y)) ++ ")"
+
+line (depth : ℕ) (t : String) : String
+line => repeated (2 ℕ.* depth) " " ++ t ++ "\n"
+
+-- One line for each part of a claim.
+clauses (x : Naming) (depth : ℕ) (word : String) : Claim Here → String
+clauses p <= elim p
+  (p and q) => clauses x depth word p ++ clauses x depth word q
+  always => ""
+  p => line depth (word ++ " " ++ said x 0 p ++ ";")
+
+chosen (keep : ℕ → Bool) (show : ℕ → String) : List ℕ → List String
+chosen ns <= elim ns
+  nil => nil
+  (n ∷ ns) => if keep n then show n ∷ chosen keep show ns else chosen keep show ns
+
+assigns (places : List String) : String
+assigns <= elim places
+  | nil => "assigns \\nothing;"
+  | _ ∷ _ => "assigns " ++ joined ", " places ++ ";"
+
+whole (x : Naming) (xs : ℕ) : String
+whole => x xs ++ "[0 .. " ++ x xs ++ "_length - 1]"
+
+numbers-in : List Kind → ℕ → List ℕ
+numbers-in ks n <= elim ks
+  nil n => nil
+  (one t ∷ ks) n => n ∷ numbers-in ks (suc n)
+  (array t ∷ ks) n => numbers-in ks (suc n)
+
+arrays-in : List Kind → ℕ → List ℕ
+arrays-in ks n <= elim ks
+  nil n => nil
+  (one t ∷ ks) n => arrays-in ks (suc n)
+  (array t ∷ ks) n => n ∷ arrays-in ks (suc n)
+
+lines (depth : ℕ) : List String → String
+lines ts <= elim ts
+  nil => ""
+  (t ∷ ts) => line depth t ++ lines depth ts
+
+passed (x : Naming) : (ks : List Kind) → Arguments Here ks → List String
+passed ks given <= elim ks
+  nil given => []
+  (one t ∷ ks) (a , given) => term x a ∷ passed x ks given
+  (array t ∷ ks) (b , given) => x b ∷ (x b ++ "_length") ∷ passed x ks given
+
+called {r : Scalar} : Code Here r → ℕ → List String
+called c n <= elim c
+  skip n => []
+  (c ⨟ d) n => called c n followed-by called d n
+  (return a) n => []
+  (◌≔◌ t x a) n => []
+  (var◌as◌ t a c) n => called (c (variable n)) (suc n)
+  (call◌as◌ t (calling ks name asks gives spared may-go-on go promised given) c) n =>
+    name ∷ called (c (variable n)) (suc n)
+  (if p then c else d end) n => called c n followed-by called d n
+  (while◌invariant◌decreases◌do◌done p i u v c) n => called c n
+  (while◌invariant◌do◌done p i c) n => called c n
+
+included : List String → String
+included names <= elim names
+  nil => ""
+  (name ∷ names) => line 0 ("#include \"" ++ name ++ ".h\"") ++ included names
+
+loop-contract {r : Scalar} (x : Naming) (arrays : List ℕ) (i : Claim Here) (c : Code Here r)
+  (n : ℕ)
+  (known : List ℕ)
+  (ending : List String)
+  (depth : ℕ)
+  : String
+loop-contract =>
+  line depth "/*@"
+  ++ clauses x (suc depth) "loop invariant" i
+  ++ line (suc depth)
+       ("loop "
+        ++ assigns
+             (chosen (λ y → not (spares y c n)) x known
+              followed-by chosen (λ b → not (spares-array b c n)) (whole x) arrays))
+  ++ lines (suc depth) ending
+  ++ line depth "*/"
+
+statement {r : Scalar} (x : Naming) (arrays : List ℕ)
+  : Code Here r → ℕ → List ℕ → ℕ → String
+statement c n known depth <= elim c
+  skip n known depth => ""
+  (c ⨟ d) n known depth =>
+    statement x arrays c n known depth ++ statement x arrays d n known depth
+  (return a) n known depth => line depth ("return " ++ term x a ++ ";")
+  (◌≔◌ t y a) n known depth => line depth (term x y ++ " = " ++ term x a ++ ";")
+  (var◌as◌ t a c) n known depth =>
+    line depth (type t ++ " " ++ x n ++ " = " ++ term x a ++ ";")
+    ++ statement x arrays (c (variable n)) (suc n) (n ∷ known) depth
+  (call◌as◌ t (calling ks name asks gives spared may-go-on go promised given) c) n known depth =>
+    line depth (type t ++ " " ++ x n ++ " = " ++ name ++ "(" ++ joined ", " (passed x ks given) ++ ");")
+    ++ statement x arrays (c (variable n)) (suc n) (n ∷ known) depth
+  (if p then c else d end) n known depth =>
+    line depth ("if " ++ condition x p ++ " {")
+    ++ statement x arrays c n known (suc depth)
+    ++ line depth "} else {"
+    ++ statement x arrays d n known (suc depth)
+    ++ line depth "}"
+  (while◌invariant◌decreases◌do◌done p i s v c) n known depth =>
+    loop-contract x arrays i c n known ["loop variant " ++ exact x v ++ ";"] depth
+    ++ line depth ("while " ++ condition x p ++ " {")
+    ++ statement x arrays c n known (suc depth)
+    ++ line depth "}"
+  (while◌invariant◌do◌done p i c) n known depth =>
+    loop-contract x arrays i c n known [] depth
+    ++ line depth ("while " ++ condition x p ++ " {")
+    ++ statement x arrays c n known (suc depth)
+    ++ line depth "}"
+
+parameters {r : Scalar} (x : Naming) (c : Code Here r) (free : ℕ)
+  : List Kind → ℕ → List String
+parameters ks n <= elim ks
+  nil n => nil
+  (one t ∷ ks) n => (type t ++ " " ++ x n) ∷ parameters x c free ks (suc n)
+  (array t ∷ ks) n =>
+    ((if spares-array n c free then "const " else "") ++ type t ++ " *" ++ x n)
+    ∷ ("int64_t " ++ x n ++ "_length")
+    ∷ parameters x c free ks (suc n)
+
+valid-arrays {r : Scalar} (x : Naming) (c : Code Here r) (free : ℕ) : List ℕ → String
+valid-arrays ns <= elim ns
+  nil => ""
+  (n ∷ ns) =>
+    line 1 ("requires 0 <= " ++ x n ++ "_length;")
+    ++ line 1
+         ("requires "
+          ++ (if spares-array n c free then "\\valid_read" else "\\valid")
+          ++ "(" ++ x n ++ " + (0 .. " ++ x n ++ "_length - 1));")
+    ++ valid-arrays x c free ns
+
+separated (x : Naming) (arrays : List ℕ) : String
+separated <= elim arrays
+  | [ ] => ""
+  | [ _ ] => ""
+  | _ ∷ _ ∷ _ =>
+    line 1
+      ("requires \\separated("
+       ++ joined ", " (chosen (λ _ → true) (λ n → x n ++ " + (0 .. " ++ x n ++ "_length - 1)") arrays)
+       ++ ");")
+
+signature {r : Scalar} (name : String) (x : Naming) (ks : List Kind) (c : Code Here r) : String
+signature => type r ++ " " ++ name ++ "(" ++ joined ", " (parameters x c (count ks) ks 0) ++ ")"
+
+contract {r : Scalar} (name : String) (x : Naming) (ks : List Kind) : Method Here r → String
+contract m <= elim m
+  (requires p ensures q do c) =>
+    let free = count ks in
+    line 0 "/*@"
+    ++ valid-arrays x c free (arrays-in ks 0)
+    ++ separated x (arrays-in ks 0)
+    ++ clauses x 1 "requires" p
+    ++ lines 1 (if goes-on c free then ["terminates \\false;"] else [])
+    ++ line 1 (assigns (chosen (λ b → not (spares-array b c free)) (whole x) (arrays-in ks 0)))
+    ++ clauses (put x free "\\result") 1 "ensures" (q (variable free))
+    ++ line 0 "*/"
+    ++ line 0 (signature name x ks c ++ ";")
+
+definition {r : Scalar} (name : String) (x : Naming) (ks : List Kind) : Method Here r → String
+definition m <= elim m
+  (requires p ensures q do c) =>
+    line 0 (signature name x ks c)
+    ++ line 0 "{"
+    ++ statement x (arrays-in ks 0) c (count ks) (numbers-in ks 0) 1
+    ++ line 0 "}"
+
+-- The header and the source of a verified method. `names` are the names of its
+-- arguments, followed by those of its variables, outermost first.
+to-header {ks : List Kind} {r : Scalar} (name : String) (names : List String) (m : Verified ks r) : String
+to-header =>
+  "#pragma once\n#include <stdint.h>\n\n"
+  ++ contract name (named names 0) ks (applied ks 0 (m.1 Here))
+
+to-source {ks : List Kind} {r : Scalar} (name : String) (names : List String) (m : Verified ks r) : String
+to-source =>
+  let method = applied ks 0 (m.1 Here) in
+  included (name ∷ called (code-of method) (count ks))
+  ++ "\n"
+  ++ definition name (named names 0) ks method

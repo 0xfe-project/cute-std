@@ -1,0 +1,16 @@
+open import Builtin.Int
+
+data S1 : Type 0 where
+  base : S1
+  loop : (i : 𝕀) → S1 [ i = 0 ↦ base | i = 1 ↦ base ]
+
+helix : S1 → Type 0
+helix x <= elim x
+  base => ℤ
+  (loop i) => sucPath i
+
+LoopS1 : Type 0
+LoopS1 => base ≡ base
+
+winding (p : LoopS1) : ℤ
+winding => transp (λ i → helix (p i)) 0 0

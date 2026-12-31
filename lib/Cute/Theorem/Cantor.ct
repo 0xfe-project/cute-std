@@ -1,0 +1,18 @@
+open import Builtin.Path
+open import Builtin.Equiv
+open import Builtin.Bool
+open import Builtin.Empty
+
+not-its-own-negation : (b : Bool) → b ≢ not b
+not-its-own-negation b p <= elim b
+  true p => true-is-not-false p
+  false p => true-is-not-false (p ⁻¹)
+
+-- For every `f`, the subset of those `a` that `f a` does not contain is not in the image of `f`.
+cantor {A : Type ℓ} (f : A → A → Bool) : ¬ ((g : A → Bool) → fiber f g)
+cantor reaches => not-its-own-negation (f a a) (missed.2 ◌ a)
+  where
+    missed : fiber f (λ a → not (f a a))
+    missed => reaches (λ a → not (f a a))
+    a : A
+    a => missed.1

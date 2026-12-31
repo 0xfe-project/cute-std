@@ -1,0 +1,54 @@
+open import Builtin.Path
+open import Builtin.Nat
+open import Builtin.Equiv
+open import Builtin.Int
+open import Builtin.Integer
+open import Cute.Data.IntegerLaws
+
+-- Integers written as a sign and a number, with a path that identifies the two zeros.
+data Signed : Type 0 where
+  positive : (n : ℕ) → Signed
+  negative : (n : ℕ) → Signed
+  zeros : (i : 𝕀) → Signed [ i = 0 ↦ positive 0 | i = 1 ↦ negative 0 ]
+
+counted : Signed → ℤ
+counted s <= elim s
+  (positive n) => pos n
+  (negative n) => negNat n
+  (zeros i) => 0
+
+signed : ℤ → Signed
+signed x <= elim x
+  (pos n) => positive n
+  (negsuc n) => negative (suc n)
+
+counted-signed : (x : ℤ) → counted (signed x) ≡ x
+counted-signed x <= elim x
+  (pos n) => refl
+  (negsuc n) => refl
+
+signed-counted : (x : Signed) → signed (counted x) ≡ x
+signed-counted x <= elim x
+  (positive n) => refl
+  (negative zero) => (zeros ◌)
+  (negative (suc n)) => refl
+  (zeros i) => λ j → zeros (i ∧ j)
+
+ℤ-is-Signed : ℤ ≡ Signed
+ℤ-is-Signed => isoToPath signed counted signed-counted counted-signed
+
+-- An addition together with its laws.
+Addition (A : Type ℓ) : Type ℓ
+Addition =>
+  (add : A → A → A)
+  × ((a b : A) → add a b ≡ add b a) × ((a b c : A) → add (add a b) c ≡ add a (add b c))
+
+addition-of-ℤ : Addition ℤ
+addition-of-ℤ => ((ℤ.◌+◌) , plus-comm , plus-assoc)
+
+-- Proved once for ℤ: univalence carries over the addition and both laws.
+addition-of-Signed : Addition Signed
+addition-of-Signed => transp (λ i → Addition (ℤ-is-Signed i)) 0 addition-of-ℤ
+
+three-less-five : counted (addition-of-Signed.1 (positive 3) (negative 5)) ≡ -2
+three-less-five => refl

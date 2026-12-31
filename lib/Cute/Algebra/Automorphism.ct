@@ -1,0 +1,19 @@
+open import Builtin.Path
+open import Builtin.Equiv
+open import Builtin.HLevel
+open import Cute.HITs.Groupoid
+open import Cute.Algebra.Monoid
+open import Cute.Algebra.Group
+
+-- The equivalences from a set to itself. In `e · d`, `d` is applied first, as
+-- in a composite of functions.
+automorphisms (X : Type ℓ) (h : isSet X) : Group ℓ
+automorphisms <= split
+  .Element => X ≃ X
+  .isSet-Element => isSet-Equiv h
+  .◌·◌ e d => composeEquiv d e
+  .unit => idEquiv X
+  .assoc e d c => equiv-path refl
+  .unit-left e => equiv-path refl
+  .unit-right e => equiv-path refl
+  .inverses => left-inverses inverseEquiv (λ e → equiv-path (funExt (undo-do e)))

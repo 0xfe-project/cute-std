@@ -1,0 +1,58 @@
+open import Builtin.Nat
+open import Builtin.Bool
+open import Builtin.If
+open import Builtin.Integer
+open import Builtin.List
+open import Builtin.Rune
+open import Builtin.String
+open import Cute.Parsing.Signs
+
+-- Everything that depends on the encoding: a text is a sequence of bytes, read one character at a time
+
+-- The largest character code.
+last-code : ℕ
+last-code => 1114111
+
+-- A position in a text, `read` bytes from its start, with the character found
+-- there and its width in bytes. The width is 0 at the end of the text.
+data Cursor : Type 0 where
+  cursor : (whole : String) (read : ℕ) (here : Rune) (width : ℕ) → Cursor
+
+at-byte (whole : String) (read : ℕ) : Cursor
+at-byte => let (c , width) = String.rune-at read whole in cursor whole read c width
+
+next : Cursor → Cursor
+next (cursor whole read here width) => at-byte whole (read ℕ.+ width)
+
+whole-of : Cursor → String
+whole-of (cursor whole read here width) => whole
+
+read-before : Cursor → ℕ
+read-before (cursor whole read here width) => read
+
+rune-at : Cursor → Rune
+rune-at (cursor whole read here width) => here
+
+width-at : Cursor → ℕ
+width-at (cursor whole read here width) => width
+
+is-at-end : Cursor → Bool
+is-at-end (cursor whole read here width) => width ℕ.≟ 0
+
+remains-at : Cursor → ℕ
+remains-at (cursor whole read here width) => String.count-bytes whole ℕ.∸ read
+
+bytes-from (whole : String) (at width : ℕ) : String
+bytes-from => String.slice at (at ℕ.+ width) whole
+
+-- Whether the bytes here are not a valid character. An actual U+FFFD in the text does not count.
+is-broken (whole : String) (at : ℕ) (c : Rune) (width : ℕ) : Bool
+is-broken => both (c Rune.≟ Rune.replacement) (is-not (same-text (bytes-from whole at width) "\u{fffd}"))
+
+-- The end of the run of characters satisfying `fits` from byte `at` on, found without a cursor for each.
+end-of-run (fits : ℕ → Bool) (whole : String) : (most at : ℕ) → ℕ
+end-of-run most at <= elim most
+  zero at => at
+  (suc n) at =>
+    let (c , width) = String.rune-at at whole in
+    if width ℕ.≟ 0 then at else if fits (Rune.code c) then end-of-run fits whole n (at ℕ.+ width) else at

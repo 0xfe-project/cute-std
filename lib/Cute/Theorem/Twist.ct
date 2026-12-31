@@ -1,0 +1,54 @@
+open import Builtin.Path
+open import Builtin.Equiv
+open import Builtin.HLevel
+open import Cute.Univalence
+open import Cute.HITs.Groupoid
+
+-- A loop at every point.
+Rotation (A : Type ℓ) : Type ℓ
+Rotation => (x : A) → x ≡ x
+
+turned-map {A : Type ℓ} (t : Rotation A) : Path (A → A) (λ x → x) (λ x → x)
+turned-map i x => t x i
+
+rotated {A : Type ℓ} (t : Rotation A) : idEquiv A ≡ idEquiv A
+rotated i <= split
+  i .map x => t x i
+  i .is-equivalence =>
+    isProp-over {A → A} {λ f → isEquiv f} isProp-isEquiv (turned-map t)
+      (idEquiv A).is-equivalence (idEquiv A).is-equivalence i
+
+-- A rotation of `A` gives a double loop of types, in which `A` turns once.
+twist {A : Type ℓ} (t : Rotation A) : Path (A ≡ A) refl refl
+twist i j =>
+  Glue A
+    [ i = 0 ↦ A , idEquiv A
+    | i = 1 ↦ A , idEquiv A
+    | j = 0 ↦ A , idEquiv A
+    | j = 1 ↦ A , rotated t i ]
+
+-- Rotating twice gives a square, and it equals its transpose.
+SymmetricAt {A : Type ℓ} (t : Rotation A) (x : A) : Type ℓ
+SymmetricAt =>
+  Path (PathP (λ i → t x i ≡ t x i) (t x) (t x)) (λ i j → t (t x i) j)
+    (λ i j → t (t x j) i)
+
+Symmetric {A : Type ℓ} (t : Rotation A) : Type ℓ
+Symmetric => (x : A) → SymmetricAt t x
+
+-- A symmetric rotation comes back unchanged when it is carried along its own twist.
+carried-rotation {A : Type ℓ} (t : Rotation A) (sym : Symmetric t)
+  : PathP (λ i → PathP (λ j → Rotation (twist t i j)) t t) (λ _ → t) (λ _ → t)
+carried-rotation i j z k =>
+  glue [ i = 0 ↦ t z k | i = 1 ↦ t z k | j = 0 ↦ t z k | j = 1 ↦ t z k ] (below k)
+  where
+    below : unglue z ≡ unglue z
+    below k <= box m
+      i = 0 ↦ t z k
+      i = 1 ↦ t z k
+      j = 0 ↦ t z k
+      j = 1 ↦ sym z m i k
+      k = 0 ↦ unglue z
+      k = 1 ↦ unglue z
+      ───────────────────
+      t (unglue z) k

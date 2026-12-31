@@ -1,0 +1,36 @@
+open import Builtin.Path
+open import Builtin.Equiv
+open import Builtin.HLevel
+open import Cute.HITs.Truncation
+open import Cute.Algebra.Monoid
+open import Cute.Algebra.Group
+open import Cute.Algebra.Homomorphism
+open import Cute.Algebra.Isomorphism
+open import Cute.Algebra.Subgroup
+open import Cute.Algebra.Automorphism
+
+-- An injective homomorphism is
+-- an isomorphism onto its image.
+embedding {G : Group ℓ} {H : Group ℓ'} (f : Homomorphism G.monoid H.monoid)
+  (injective : (x y : Element G.monoid) → f.map x ≡ f.map y → x ≡ y)
+  : Isomorphism G.monoid (subgroup (image f)).monoid
+embedding =>
+  bijective-homomorphism (onto-image f)
+    (bijection (subgroup (image f)).isSet-Element (onto-image f).map
+       (λ x y p → injective x y (λ i → (p i).1))
+       (λ y → map (λ (a : fiber f.map y.1) → (a.1 , member-path (image f) a.2)) y.2))
+
+translation (G : Group ℓ)
+  : Homomorphism G.monoid (automorphisms (Element G.monoid) G.isSet-Element).monoid
+translation =>
+  group-homomorphism {G} {automorphisms (Element G.monoid) G.isSet-Element}
+    (λ x → isoToEquiv (x ·◌) (inverse x ·◌) (redo-left x) (undo-left x))
+    (λ x y → equiv-path (funExt (assoc x y)))
+
+-- Cayley's theorem: every group is isomorphic to a group of automorphisms,
+-- namely multiplication by each of its elements.
+cayley (G : Group ℓ) : Isomorphism G.monoid (subgroup
+         (image {G} {automorphisms (Element G.monoid) G.isSet-Element} (translation G))).monoid
+cayley =>
+  embedding {G} {automorphisms (Element G.monoid) G.isSet-Element} (translation G)
+    (λ x y p → cancel-right G.unit (λ i → (p i).map G.unit))

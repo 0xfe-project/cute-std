@@ -1,0 +1,164 @@
+open import Builtin.Path
+open import Builtin.Equiv
+open import Builtin.HLevel
+open import Cute.Truncated
+open import Cute.Connected
+open import Builtin.Nat
+open import Builtin.Sum
+open import Cute.HITs.Circle
+open import Cute.HITs.Suspension
+open import Cute.HITs.Truncation
+open import Cute.Theorem.Hopf
+open import Cute.Theorem.Join
+open import Cute.Theorem.Sphere
+open import Cute.Theorem.Twist
+open import Cute.Theorem.Sign
+open import Cute.Theorem.FourthGroup
+open import Cute.Theorem.FourthOrder
+open import Cute.Theorem.FourthOnto
+open import Cute.Theorem.Cyclic
+open import Cute.Theorem.Reversal
+open import Cute.Theorem.FourthElements
+open import Cute.HITs.Groupoid
+
+-- The loops at `a` form an infinite cyclic group, up to paths.
+Cyclic {A : Type ℓ} (a : A) : Type ℓ
+Cyclic => Generated a × TorsionFree a
+
+isProp-Cyclic {A : Type ℓ} (a : A) : isProp (Cyclic a)
+isProp-Cyclic =>
+  isProp-sigma squash (λ _ → isProp-pi (λ x → isProp-pi (λ n → isProp-pi (λ z → squash))))
+
+cyclic-forth {A : Type ℓ} {B : Type ℓ'} (f : A → B) (a : A) (o : Onto f a) (i : Faithful f a)
+  (c : Cyclic a)
+  : Cyclic (f a)
+cyclic-forth => (generated-forth f a o c.1 , free-forth f a o i c.2)
+
+cyclic-back {A : Type ℓ} {B : Type ℓ'} (f : A → B) (a : A) (o : Onto f a) (i : Faithful f a)
+  (c : Cyclic (f a))
+  : Cyclic a
+cyclic-back => (generated-back f a o i c.1 , free-back f a i c.2)
+
+-- A function whose fibres are connected enough gives a bijection of loops.
+onto-connected {A : Type ℓ} {B : Type ℓ'} (f : A → B) (c : (b : B) → Connected 2 (fiber f b)) (a : A)
+  : Onto f a
+onto-connected y =>
+  let h = connected-ap 1 f c a a y in
+  merely (truncation-elim 1 {λ _ → Truncation 1 (fiber (ap f {a} {a}) y)}
+    (λ _ → level-up 1 (level-Truncation 0)) inside h.1)
+
+faithful-connected {A : Type ℓ} {B : Type ℓ'} (f : A → B) (c : (b : B) → Connected 2 (fiber f b)) (a : A)
+  : Faithful f a
+faithful-connected x y t =>
+  given t (λ p →
+    with-it (merely (connected-ap 0 (ap f {a} {a}) (connected-ap 1 f c a a) x y p).1) (λ u → u.1))
+
+-- The end of a path over `l` is where transport along `l` arrives.
+arriving {X Y : Type ℓ} (l : X ≡ Y) (u : X) (v : Y) : PathP (l ◌) u v ≡ (transport l u ≡ v)
+arriving k => PathP (λ j → l (j ∨ k)) (transp (λ j → l (j ∧ k)) (~ k) u) v
+
+-- The loops of a base whose transport arrives at `c`.
+arrivals-connected {A : Type ℓ} (P : A → Type ℓ') (n : ℕ) {a : A} (b c : P a)
+  (h : Connected (suc n) ((x : A) × P x))
+  : Connected n ((p : a ≡ a) × subst P p b ≡ c)
+arrivals-connected =>
+  transp (λ k → Connected n ((p : a ≡ a) × arriving (λ i → P (p i)) b c k)) 0
+    (connected-retract n
+       (λ (z : Path ((x : A) × P x) (a , b) (a , c)) → ((λ i → (z i).1) , λ i → (z i).2))
+       (λ z i → (z.1 i , z.2 i))
+       (λ z → refl)
+       (connected-paths n h (a , b) (a , c)))
+
+sphere-connected : Connected 2 S²
+sphere-connected => suspension-connected 1 circle-connected
+
+total-connected : Connected 3 ((x : S²) × Hopf x)
+total-connected => subst (Connected 3) (hopf-sphere ⁻¹) (suspension-connected 2 sphere-connected)
+
+turning-of : (north {S1} ≡ north) → S1
+turning-of p => subst Hopf p base
+
+-- The second homotopy group of the 2-sphere, by going along the Hopf fibration to the circle.
+second-cyclic : Cyclic (refl {S²} {north})
+second-cyclic =>
+  let c : (y : S1) → Connected 2 (fiber turning-of y) = λ y → arrivals-connected Hopf 2 base y total-connected in
+  cyclic-back turning-of refl (onto-connected turning-of c refl) (faithful-connected turning-of c refl)
+    (circle-generated , circle-free)
+
+-- The third homotopy group of the 3-sphere, by going up from the 2-sphere.
+third-of-three : Cyclic (refl {north {S²} ≡ north} {refl})
+third-of-three =>
+  let c : (y : refl ≡ refl) → Connected 2 (fiber (ap ascend {north} {north}) y) =
+    connected-ap 2 ascend ascend-connected north north in
+  cyclic-forth (ap ascend {north} {north}) refl (onto-connected (ap ascend {north} {north}) c refl)
+    (faithful-connected (ap ascend {north} {north}) c refl) second-cyclic
+
+-- The third homotopy group of a type at a point.
+ThirdCyclic {A : Type ℓ} (a : A) : Type ℓ
+ThirdCyclic => Cyclic (refl {a ≡ a} {refl})
+
+everywhere {A : Type ℓ} (c : Connected 1 A) (a : A) (h : ThirdCyclic a) (b : A) : ThirdCyclic b
+everywhere =>
+  rec (isProp-Cyclic (refl {b ≡ b} {refl})) (λ (p : a ≡ b) → subst ThirdCyclic p h)
+    (merely (connected-paths 0 c a b).1)
+
+third-of-total : ThirdCyclic {(x : S²) × Hopf x} (north , base)
+third-of-total =>
+  transp (λ i → (y : hopf-sphere (~ i)) → ThirdCyclic {hopf-sphere (~ i)} y) 0
+    (everywhere lower north third-of-three) (north , base)
+  where
+    lower : Connected 1 S³
+    lower =>
+      suspension-connected 0 (inside north , λ y → (level-Truncation 0 (inside north) y).1)
+
+-- If the fibres of `f` have a level, those of `ap f` have the level below.
+level-ap {A : Type ℓ} {B : Type ℓ'} (n : ℕ) (f : A → B) (h : (b : B) → hasLevel (suc n) (fiber f b))
+  (x y : A)
+  (q : f x ≡ f y)
+  : hasLevel n (fiber (ap f {x} {y}) q)
+level-ap =>
+  level-retract n
+    (λ (u : fiber (ap f {x} {y}) q) →
+      J {_} {ap f u.1} (λ r e → Path (fiber f (f y)) (x , r) (y , refl)) (fibre-ap f u.1) u.2)
+    (ap-fibre f q)
+    (λ u → J {_} {ap f u.1}
+       (λ r e → ap-fibre f r (J {_} {ap f u.1} (λ r e → Path (fiber f (f y)) (x , r) (y , refl)) (fibre-ap f u.1) e) ≡ (u.1 , e))
+       (ap (ap-fibre f (ap f u.1)) (transportRefl (fibre-ap f u.1)) ∙ fibre-back f u.1) u.2)
+    (h (f y) (x , q) (y , refl))
+
+onto-level {A : Type ℓ} {B : Type ℓ'} (f : A → B) (h : (b : B) → hasLevel 1 (fiber f b)) (a : A)
+  : Onto f a
+onto-level y => inc (level-ap 0 f h a a y).1
+
+faithful-level {A : Type ℓ} {B : Type ℓ'} (f : A → B) (h : (b : B) → hasLevel 1 (fiber f b)) (a : A)
+  : Faithful f a
+faithful-level x y t =>
+  with-it t (λ p i → (isContr->isProp (level-ap 0 f h a a (ap f y)) (x , p) (y , refl) i).1)
+
+level-hopf : (x : S²) → hasLevel 3 (Hopf x)
+level-hopf x <= elim x
+  north => λ x y p q r s → level-prop (isGroupoid-S1 x y p q) r s
+  south => λ x y p q r s → level-prop (isGroupoid-S1 x y p q) r s
+  (merid x i) =>
+    isProp-over {Type 0} {λ X → hasLevel 3 X} (λ X → isProp-hasLevel 3) (λ i → Hopf (merid x i))
+      (λ x y p q r s → level-prop (isGroupoid-S1 x y p q) r s)
+      (λ x y p q r s → level-prop (isGroupoid-S1 x y p q) r s) i
+
+base-point (z : (x : S²) × Hopf x) : S²
+base-point => z.1
+
+level-base-point (b : S²) : hasLevel 3 (fiber base-point b)
+level-base-point =>
+  level-retract 3 (λ (u : fiber base-point b) → subst Hopf u.2 u.1.2) (λ h → ((b , h) , refl))
+    (λ u i → ((u.2 (~ i) , transp (λ j → Hopf (u.2 (~ i ∧ j))) i u.1.2) , λ j → u.2 (~ i ∨ j)))
+    (level-hopf b)
+
+-- The third homotopy group of the 2-sphere is infinite cyclic, like that of the total space of the
+-- Hopf fibration, because the fibres have no loops of higher dimension.
+third-of-sphere : ThirdCyclic {S²} north
+third-of-sphere =>
+  let e : (x : S²) × Hopf x = (north , base) in
+  let f = ap (ap base-point {e} {e}) {refl} {refl} in
+  let h : (b : refl ≡ refl) → hasLevel 1 (fiber f b) =
+    level-ap 1 (ap base-point {e} {e}) (level-ap 2 base-point level-base-point e e) refl refl in
+  cyclic-forth f refl (onto-level f h refl) (faithful-level f h refl) third-of-total

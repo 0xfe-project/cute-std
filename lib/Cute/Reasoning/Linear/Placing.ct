@@ -1,0 +1,275 @@
+open import Builtin.Path
+open import Builtin.Nat
+open import Builtin.Int
+open import Builtin.Integer
+open import Cute.Data.IntegerLaws
+open import Cute.Data.Multiples
+open import Builtin.Order
+open import Builtin.Bool
+open import Builtin.Empty
+open import Builtin.Unit
+open import Builtin.Sum
+open import Builtin.If
+open import Builtin.List
+open import Builtin.Maybe
+open import Cute.Reasoning.Linear.Checking
+open import Cute.Reasoning.Linear.Reading
+
+open ℤ
+
+namespace Coded where
+
+  Code : Type 0
+  Code => List (ℕ × ℤ)
+
+  -- The code of a number, followed by `after`.
+  count-code : Count → Code → Code
+  count-code c after <= elim c
+    (exactly n) after => (0 , pos n) ∷ after
+    (next c) after => count-code c ((5 , 0) ∷ after)
+    (together c d) after => count-code c (count-code d ((3 , 0) ∷ after))
+    (times n c) after => count-code c ((6 , pos n) ∷ after)
+    (times-by c n) after => count-code c ((7 , pos n) ∷ after)
+    (share c n) after => count-code c ((12 , pos n) ∷ after)
+    (rest c n) after => count-code c ((13 , pos n) ∷ after)
+    (counted k) after => (1 , pos k) ∷ after
+
+  code : Number → Code → Code
+  code a after <= elim a
+    (count c) after => count-code c after
+    (below-zero c) after => count-code c ((8 , 0) ∷ after)
+    (plus a b) after => code a (code b ((3 , 0) ∷ after))
+    (minus a b) after => code a (code b ((4 , 0) ∷ after))
+    (negated a) after => code a ((9 , 0) ∷ after)
+    (scale x a) after => code a ((10 , x) ∷ after)
+    (scale-by a x) after => code a ((11 , x) ∷ after)
+    (quotient a x) after => code a ((12 , x) ∷ after)
+    (remainder a x) after => code a ((13 , x) ∷ after)
+    (cut-quotient a x) after => code a ((14 , x) ∷ after)
+    (cut-remainder a x) after => code a ((15 , x) ∷ after)
+    (unknown k) after => (2 , pos k) ∷ after
+
+  of-one (t : ℕ) (x a : ℤ) : ℤ
+  of-one =>
+    if t ℕ.≟ 5 then pos (suc (magnitude a))
+    else if t ℕ.≟ 6 then pos (magnitude x ℕ.* magnitude a)
+    else if t ℕ.≟ 7 then pos (magnitude a ℕ.* magnitude x)
+    else if t ℕ.≟ 8 then negsuc (magnitude a)
+    else if t ℕ.≟ 9 then - a
+    else if t ℕ.≟ 10 then x * a
+    else if t ℕ.≟ 11 then a * x
+    else if t ℕ.≟ 12 then a / x
+    else if t ℕ.≟ 13 then a % x
+    else if t ℕ.≟ 14 then quot a x
+    else rem a x
+
+  of-two (t : ℕ) (b : ℤ) : List ℤ → List ℤ
+  of-two vs <= elim vs
+    nil => nil
+    (a ∷ vs) => (if t ℕ.≟ 3 then (a + b) else (a - b)) ∷ vs
+
+  worked (t : ℕ) (x : ℤ) : List ℤ → List ℤ
+  worked vs <= elim vs
+    nil => nil
+    (b ∷ vs) => if t ℕ.≤? 4 then of-two t b vs else (of-one t x b ∷ vs)
+
+  ran (ns : List ℕ) (is : List ℤ) : Code → List ℤ → List ℤ
+  ran cs vs <= elim cs
+    nil vs => vs
+    ((t , x) ∷ cs) vs =>
+      ran ns is cs
+        (if t ℕ.≟ 0 then (x ∷ vs)
+         else if t ℕ.≟ 1 then (pos (entry 0 ns (magnitude x)) ∷ vs)
+         else if t ℕ.≟ 2 then (entry 0 is (magnitude x) ∷ vs)
+         else worked t x vs)
+
+  same : Code → Code → Bool
+  same cs ds <= elim cs ds
+    nil nil => true
+    nil (d ∷ ds) => false
+    (c ∷ cs) nil => false
+    ((t , x) ∷ cs) ((u , y) ∷ ds) => (t ℕ.≟ u) ∧ ((x ≟ y) ∧ same cs ds)
+
+  same-path : (cs ds : Code) → isTrue (same cs ds) → cs ≡ ds
+  same-path cs ds h <= elim cs ds
+    nil nil h => refl
+    nil (d ∷ ds) h => absurd h
+    (c ∷ cs) nil h => absurd h
+    ((t , x) ∷ cs) ((u , y) ∷ ds) h => λ i →
+      (eqNat-path t u (and-left h) i , eq-path x y (and-left (and-right h)) i)
+        ∷ same-path cs ds (and-right (and-right h)) i
+
+  count-ran (ns : List ℕ) (is : List ℤ)
+    : (c : Count) (after : Code) (vs : List ℤ)
+      → ran ns is (count-code c after) vs ≡ ran ns is after (pos (count-of ns c) ∷ vs)
+  count-ran c after vs <= elim c
+    (exactly n) after vs => refl
+    (next c) after vs => count-ran ns is c ((5 , 0) ∷ after) vs
+    (together c d) after vs =>
+      count-ran ns is c (count-code d ((3 , 0) ∷ after)) vs
+        ∙ count-ran ns is d ((3 , 0) ∷ after) (pos (count-of ns c) ∷ vs)
+    (times n c) after vs => count-ran ns is c ((6 , pos n) ∷ after) vs
+    (times-by c n) after vs => count-ran ns is c ((7 , pos n) ∷ after) vs
+    (share c n) after vs => count-ran ns is c ((12 , pos n) ∷ after) vs
+    (rest c n) after vs => count-ran ns is c ((13 , pos n) ∷ after) vs
+    (counted k) after vs => refl
+
+  number-ran (ns : List ℕ) (is : List ℤ)
+    : (a : Number) (after : Code) (vs : List ℤ)
+      → ran ns is (code a after) vs ≡ ran ns is after (number-of ns is a ∷ vs)
+  number-ran a after vs <= elim a
+    (count c) after vs => count-ran ns is c after vs
+    (below-zero c) after vs => count-ran ns is c ((8 , 0) ∷ after) vs
+    (plus a b) after vs =>
+      number-ran ns is a (code b ((3 , 0) ∷ after)) vs
+        ∙ number-ran ns is b ((3 , 0) ∷ after) (number-of ns is a ∷ vs)
+    (minus a b) after vs =>
+      number-ran ns is a (code b ((4 , 0) ∷ after)) vs
+        ∙ number-ran ns is b ((4 , 0) ∷ after) (number-of ns is a ∷ vs)
+    (negated a) after vs => number-ran ns is a ((9 , 0) ∷ after) vs
+    (scale x a) after vs => number-ran ns is a ((10 , x) ∷ after) vs
+    (scale-by a x) after vs => number-ran ns is a ((11 , x) ∷ after) vs
+    (quotient a x) after vs => number-ran ns is a ((12 , x) ∷ after) vs
+    (remainder a x) after vs => number-ran ns is a ((13 , x) ∷ after) vs
+    (cut-quotient a x) after vs => number-ran ns is a ((14 , x) ∷ after) vs
+    (cut-remainder a x) after vs => number-ran ns is a ((15 , x) ∷ after) vs
+    (unknown k) after vs => refl
+
+  first : List ℤ → ℤ
+  first vs <= elim vs
+    nil => 0
+    (v ∷ vs) => v
+
+  alike : Number → Number → Bool
+  alike a b => same (code a nil) (code b nil)
+
+  alike-path (ns : List ℕ) (is : List ℤ) (a b : Number) (h : isTrue (alike a b))
+    : number-of ns is a ≡ number-of ns is b
+  alike-path =>
+    ap first
+      (number-ran ns is a nil nil ⁻¹
+        ∙ ap (λ c → ran ns is c nil) (same-path (code a nil) (code b nil) h)
+        ∙ number-ran ns is b nil nil)
+
+open Coded
+
+value-list (ns : List ℕ) (is : List ℤ) : List Number → List ℤ
+value-list ds <= elim ds
+  nil => nil
+  (d ∷ ds) => number-of ns is d ∷ value-list ns is ds
+
+place : List Number → Number → ℕ
+place ds a <= elim ds
+  nil a => 0
+  (d ∷ ds) a => if alike d a then 0 else suc (place ds a)
+
+placed : List Number → Number → Bool
+placed ds a <= elim ds
+  nil a => false
+  (d ∷ ds) a => alike d a ∨ placed ds a
+
+at-place (v w : ℤ) (vs : List ℤ) (k : ℕ) (later : Bool)
+  : (b : Bool) → (isTrue b → v ≡ w) → (isTrue later → lookup vs k ≡ w) → isTrue (b ∨ later)
+    → lookup (v ∷ vs) (if b then 0 else suc k) ≡ w
+at-place b here there h <= elim b
+  true here there h => here ⋆
+  false here there h => there h
+
+place-right (ns : List ℕ) (is : List ℤ)
+  : (ds : List Number) (a : Number) → isTrue (placed ds a)
+    → lookup (value-list ns is ds) (place ds a) ≡ number-of ns is a
+place-right ds a h <= elim ds
+  nil a h => absurd h
+  (d ∷ ds) a h =>
+    at-place (number-of ns is d) (number-of ns is a) (value-list ns is ds) (place ds a) (placed ds a)
+      (alike d a) (alike-path ns is d a) (place-right ns is ds a) h
+
+line-count (ds : List Number) : Count → Linear
+line-count c <= elim c
+  (exactly n) => constant (pos n)
+  (next c) => sum (constant 1) (line-count ds c)
+  (together c d) => sum (line-count ds c) (line-count ds d)
+  (times n c) => scaled (pos n) (line-count ds c)
+  (times-by c n) => scaled-by (line-count ds c) (pos n)
+  (share c n) => atom (place ds (quotient (count c) (pos n)))
+  (rest c n) => atom (place ds (remainder (count c) (pos n)))
+  (counted k) => atom (place ds (count (counted k)))
+
+line (ds : List Number) : Number → Linear
+line a <= elim a
+  (count c) => line-count ds c
+  (below-zero c) => sum (constant -1) (opposite (line-count ds c))
+  (plus a b) => sum (line ds a) (line ds b)
+  (minus a b) => sum (line ds a) (opposite (line ds b))
+  (negated a) => opposite (line ds a)
+  (scale x a) => scaled x (line ds a)
+  (scale-by a x) => scaled-by (line ds a) x
+  (quotient a x) => atom (place ds (quotient a x))
+  (remainder a x) => atom (place ds (remainder a x))
+  (cut-quotient a x) => atom (place ds (cut-quotient a x))
+  (cut-remainder a x) => atom (place ds (cut-remainder a x))
+  (unknown k) => atom (place ds (unknown k))
+
+covers-count (ds : List Number) : Count → Bool
+covers-count c <= elim c
+  (exactly n) => true
+  (next c) => covers-count ds c
+  (together c d) => covers-count ds c ∧ covers-count ds d
+  (times n c) => covers-count ds c
+  (times-by c n) => covers-count ds c
+  (share c n) => placed ds (quotient (count c) (pos n))
+  (rest c n) => placed ds (remainder (count c) (pos n))
+  (counted k) => placed ds (count (counted k))
+
+covers (ds : List Number) : Number → Bool
+covers a <= elim a
+  (count c) => covers-count ds c
+  (below-zero c) => covers-count ds c
+  (plus a b) => covers ds a ∧ covers ds b
+  (minus a b) => covers ds a ∧ covers ds b
+  (negated a) => covers ds a
+  (scale x a) => covers ds a
+  (scale-by a x) => covers ds a
+  (quotient a x) => placed ds (quotient a x)
+  (remainder a x) => placed ds (remainder a x)
+  (cut-quotient a x) => placed ds (cut-quotient a x)
+  (cut-remainder a x) => placed ds (cut-remainder a x)
+  (unknown k) => placed ds (unknown k)
+
+next-below (k : ℕ) : -1 + - pos k ≡ negsuc k
+next-below <= elim k
+  | zero => refl
+  | (suc k) => refl
+
+line-count-right (ns : List ℕ) (is : List ℤ) (ds : List Number)
+  : (c : Count) → isTrue (covers-count ds c)
+    → mean (value-list ns is ds) (line-count ds c) ≡ pos (count-of ns c)
+line-count-right c h <= elim c
+  (exactly n) h => refl
+  (next c) h => ap (1 + ◌) (line-count-right ns is ds c h)
+  (together c d) h => λ i →
+    line-count-right ns is ds c (and-left h) i + line-count-right ns is ds d (and-right h) i
+  (times n c) h => ap (pos n * ◌) (line-count-right ns is ds c h)
+  (times-by c n) h => ap (◌ * pos n) (line-count-right ns is ds c h)
+  (share c n) h => place-right ns is ds (quotient (count c) (pos n)) h
+  (rest c n) h => place-right ns is ds (remainder (count c) (pos n)) h
+  (counted k) h => place-right ns is ds (count (counted k)) h
+
+line-right (ns : List ℕ) (is : List ℤ) (ds : List Number)
+  : (a : Number) → isTrue (covers ds a)
+    → mean (value-list ns is ds) (line ds a) ≡ number-of ns is a
+line-right a h <= elim a
+  (count c) h => line-count-right ns is ds c h
+  (below-zero c) h => ap (λ x → -1 + - x) (line-count-right ns is ds c h) ∙ next-below (count-of ns c)
+  (plus a b) h => λ i →
+    line-right ns is ds a (and-left h) i + line-right ns is ds b (and-right h) i
+  (minus a b) h => λ i →
+    line-right ns is ds a (and-left h) i - line-right ns is ds b (and-right h) i
+  (negated a) h => ap (-◌) (line-right ns is ds a h)
+  (scale x a) h => ap (x * ◌) (line-right ns is ds a h)
+  (scale-by a x) h => ap (◌ * x) (line-right ns is ds a h)
+  (quotient a x) h => place-right ns is ds (quotient a x) h
+  (remainder a x) h => place-right ns is ds (remainder a x) h
+  (cut-quotient a x) h => place-right ns is ds (cut-quotient a x) h
+  (cut-remainder a x) h => place-right ns is ds (cut-remainder a x) h
+  (unknown k) h => place-right ns is ds (unknown k) h

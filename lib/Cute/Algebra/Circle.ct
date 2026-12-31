@@ -1,0 +1,77 @@
+open import Builtin.Path
+open import Builtin.Nat
+open import Builtin.Int
+open import Builtin.Integer
+open import Cute.Data.IntegerLaws
+open import Cute.HITs.Circle
+open import Cute.HITs.Fundamental
+open import Cute.Theorem.EckmannHilton
+open import Cute.Algebra.Monoid
+open import Cute.Algebra.Group
+open import Cute.Algebra.Isomorphism
+open import Cute.Algebra.Loop
+open import Cute.Algebra.Number
+open import Cute.Reasoning.Path
+
+open ℤ
+
+suc-plus : (a : ℤ) → sucInt a ≡ a + 1
+suc-plus a <= elim a
+  (pos n) => ap pos (add-comm 1 n)
+  (negsuc zero) => refl
+  (negsuc (suc n)) => refl
+
+pred-plus : (a : ℤ) → predInt a ≡ a + -1
+pred-plus a <= elim a
+  (pos zero) => refl
+  (pos (suc n)) => refl
+  (negsuc n) => ap (negsuc (suc ◌)) (add-zero n ⁻¹)
+
+plus-suc (a b : ℤ) : sucInt (a + b) ≡ a + sucInt b
+plus-suc => suc-plus (a + b) ∙ plus-assoc a b 1 ∙ ap (a + ◌) (suc-plus b ⁻¹)
+
+plus-pred (a b : ℤ) : predInt (a + b) ≡ a + predInt b
+plus-pred => pred-plus (a + b) ∙ plus-assoc a b (-1) ∙ ap (a + ◌) (pred-plus b ⁻¹)
+
+winding-ahead (p : LoopS1) : (n : ℕ) → winding (p ∙ forward n) ≡ winding p + pos n
+winding-ahead n <= elim n
+  zero => ap winding (right-unit p ⁻¹) ∙ plus-zero (winding p) ⁻¹
+  (suc n) =>
+    winding (p ∙ forward (suc n))    ≡⟨ ap winding (compPath-assoc p (forward n) loop ⁻¹) ⟩
+    winding ((p ∙ forward n) ∙ loop) ≡⟨ winding-onward (p ∙ forward n) ⟩
+    sucInt (winding (p ∙ forward n)) ≡⟨ ap sucInt (winding-ahead p n) ⟩
+    sucInt (winding p + pos n)       ≡⟨ plus-suc (winding p) (pos n) ⟩
+    winding p + pos (suc n)          ∎
+
+winding-behind (p : LoopS1) : (n : ℕ) → winding (p ∙ backward n) ≡ winding p + negsuc n
+winding-behind n <= elim n
+  zero => winding-back p ∙ pred-plus (winding p)
+  (suc n) =>
+    winding (p ∙ backward (suc n))       ≡⟨ ap winding (compPath-assoc p (backward n) (loop ⁻¹) ⁻¹) ⟩
+    winding ((p ∙ backward n) ∙ loop ⁻¹) ≡⟨ winding-back (p ∙ backward n) ⟩
+    predInt (winding (p ∙ backward n))   ≡⟨ ap predInt (winding-behind p n) ⟩
+    predInt (winding p + negsuc n)       ≡⟨ plus-pred (winding p) (negsuc n) ⟩
+    winding p + negsuc (suc n)           ∎
+
+winding-turned (p : LoopS1) : (n : ℤ) → winding (p ∙ turns n) ≡ winding p + n
+winding-turned n <= elim n
+  (pos n) => winding-ahead p n
+  (negsuc n) => winding-behind p n
+
+-- The winding number of a composite is the sum of the winding numbers.
+winding-composite (p q : LoopS1) : winding (p ∙ q) ≡ winding p + winding q
+winding-composite =>
+  ap (λ r → winding (p ∙ r)) (decode-encode base q ⁻¹) ∙ winding-turned p (winding q)
+
+winding-isomorphism : Isomorphism (loops base isSet-LoopS1).monoid integer-sum.monoid
+winding-isomorphism <= split
+  .map => winding
+  .preserves-unit => refl
+  .preserves-product => winding-composite
+  .is-equivalence => loops-are-integers.is-equivalence
+
+-- The fundamental group of the circle is the group of the integers.
+circle-group : fundamental-group base ≡ integer-sum
+circle-group =>
+  group-path _ _
+    (compose-isomorphism (fundamental-group-of-loops base isSet-LoopS1) winding-isomorphism)

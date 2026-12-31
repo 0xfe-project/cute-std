@@ -1,0 +1,295 @@
+open import Builtin.Path
+open import Builtin.Nat
+open import Builtin.Bool
+open import Builtin.Empty
+open import Builtin.Unit
+open import Builtin.If
+open import Builtin.Integer
+open import Builtin.List
+open import Builtin.Order
+open import Builtin.String
+open import Cute.Data.StringLaws
+open import Builtin.Sum
+open import Cute.Parsing.Signs
+open import Cute.Parsing.Characters
+open import Cute.Parsing.Reading
+open import Cute.Parsing.Rule
+open import Cute.Parsing.Parser
+open import Cute.Parsing.Described
+open import Cute.Parsing.Checked
+
+-- Lists
+
+Member {A : Type 0} (x : A) : List A → Type 0
+Member ys <= elim ys
+  nil => Empty
+  (y ∷ ys) => x ≡ y ⊎ Member x ys
+
+is-cons {A : Type 0} : List A → Type 0
+is-cons xs <= elim xs
+  nil => Empty
+  (x ∷ xs) => Unit
+
+no-cons {A : Type 0} {x : A} {xs : List A} (p : x ∷ xs ≡ nil) : Empty
+no-cons => subst is-cons p ⋆
+
+head-or {A : Type 0} (a : A) : List A → A
+head-or xs <= elim xs
+  nil => a
+  (x ∷ xs) => x
+
+tail-of {A : Type 0} : List A → List A
+tail-of xs <= elim xs
+  nil => nil
+  (x ∷ xs) => xs
+
+same-head {A : Type 0} {x y : A} {xs ys : List A} (p : x ∷ xs ≡ y ∷ ys) : x ≡ y
+same-head => ap (head-or x) p
+
+same-tail {A : Type 0} {x y : A} {xs ys : List A} (p : x ∷ xs ≡ y ∷ ys) : xs ≡ ys
+same-tail => ap tail-of p
+
+append-assoc {A : Type 0} : (xs ys zs : List A) → (xs ++ ys) ++ zs ≡ xs ++ ys ++ zs
+append-assoc xs ys zs <= elim xs
+  nil ys zs => refl
+  (x ∷ xs) ys zs => ap (x ∷◌) (append-assoc xs ys zs)
+
+nil-left {A : Type 0} : (xs ys : List A) → xs ++ ys ≡ nil → xs ≡ nil
+nil-left xs ys p <= elim xs
+  nil ys p => refl
+  (x ∷ xs) ys p => absurd (no-cons p)
+
+nil-right {A : Type 0} : (xs ys : List A) → xs ++ ys ≡ nil → ys ≡ nil
+nil-right xs ys p <= elim xs
+  nil ys p => p
+  (x ∷ xs) ys p => absurd (no-cons p)
+
+-- Two ways to split a list in two: both split at the same place, or one splits further on.
+data Compared {A : Type 0} (a b c d : List A) : Type 0 where
+  at-one-place : (p : a ≡ c) (q : b ≡ d) → Compared a b c d
+  sooner : (x : A) (xs : List A) (p : a ++ (x ∷ xs) ≡ c) (q : b ≡ x ∷ xs ++ d) → Compared a b c d
+  later : (x : A) (xs : List A) (p : c ++ (x ∷ xs) ≡ a) (q : d ≡ x ∷ xs ++ b) → Compared a b c d
+
+compared-further {A : Type 0} {a b c d : List A} (x y : A) (r : x ≡ y) : Compared a b c d → Compared (x ∷ a) b (y ∷ c) d
+compared-further o <= elim o
+  (at-one-place p q) => at-one-place (λ i → r i ∷ p i) q
+  (sooner z zs p q) => sooner z zs (λ i → r i ∷ p i) q
+  (later z zs p q) => later z zs (λ i → r (~ i) ∷ p i) q
+
+compare {A : Type 0} : (a b c d : List A) → a ++ b ≡ c ++ d → Compared a b c d
+compare a b c d p <= elim a c
+  nil b nil d p => at-one-place refl p
+  nil b (y ∷ c) d p => sooner y c refl p
+  (x ∷ a) b nil d p => later x a refl (p ⁻¹)
+  (x ∷ a) b (y ∷ c) d p => compared-further x y (same-head p) (compare a b c d (same-tail p))
+
+compare-longer {A : Type 0} (as bs as' bs' : List A) (t : A) (vs : List A) {us : List A} (q : as ++ bs ≡ us)
+  (q' : as' ++ bs' ≡ us ++ (t ∷ vs))
+  : Compared as (bs ++ (t ∷ vs)) as' bs'
+compare-longer =>
+  compare as (bs ++ (t ∷ vs)) as' bs' (append-assoc as bs (t ∷ vs) ⁻¹ ∙ ap (◌++ (t ∷ vs)) q ∙ q' ⁻¹)
+
+-- Equality decided by comparing text
+
+same-sign-path : (x y : Sign) → isTrue (same-sign x y) → x ≡ y
+same-sign-path x y p <= elim x y
+  (word t) (word u) p => ap word (string-≟-path t u p)
+  (word t) (kind u) p => absurd p
+  (word t) (range c d) p => absurd p
+  (kind t) (word u) p => absurd p
+  (kind t) (kind u) p => ap kind (string-≟-path t u p)
+  (kind t) (range c d) p => absurd p
+  (range a b) (word u) p => absurd p
+  (range a b) (kind u) p => absurd p
+  (range a b) (range c d) p =>
+    λ i → range (eqNat-path a c (both-left (a ℕ.≟ c) _ p) i) (eqNat-path b d (both-right (a ℕ.≟ c) _ p) i)
+  where
+    both-left : (c b : Bool) → isTrue (both c b) → isTrue c
+    both-left c b p <= elim c
+      true b p => ⋆
+      false b p => p
+    both-right : (c b : Bool) → isTrue (both c b) → isTrue b
+    both-right c b p <= elim c
+      true b p => p
+      false b p => absurd p
+
+has-member {A : Type 0} (same : A → A → Bool) (path : (x y : A) → isTrue (same x y) → x ≡ y) (x : A)
+  : (ys : List A) → isTrue (has same x ys) → Member x ys
+has-member ys p <= elim ys
+  nil p => p
+  (y ∷ ys) p <= elim (same x y) in q
+    (y ∷ ys) p | true => left (path x y (subst isTrue (q ⁻¹) ⋆))
+    (y ∷ ys) p | false => right (has-member same path x ys p)
+
+member-has {A : Type 0} (same : A → A → Bool) {x : A} (reflexive : isTrue (same x x))
+  : (ys : List A) → Member x ys → isTrue (has same x ys)
+member-has ys m <= elim ys
+  nil m => m
+  (y ∷ ys) m <= elim (same x y) in q
+    (y ∷ ys) m | true => ⋆
+    (y ∷ ys) m | false <= elim m
+      (y ∷ ys) (left p) | false => absurd (subst isTrue (ap (same x) p ∙ q) reflexive)
+      (y ∷ ys) (right m) | false => member-has same reflexive ys m
+
+union-right {A : Type 0} (same : A → A → Bool) {z : A} : (xs ys : List A) → Member z ys → Member z (union same xs ys)
+union-right xs ys m <= elim xs
+  nil ys m => m
+  (x ∷ xs) ys m <= elim (has same x ys)
+    (x ∷ xs) ys m | true => union-right same xs ys m
+    (x ∷ xs) ys m | false => right (union-right same xs ys m)
+
+union-left {A : Type 0} (same : A → A → Bool) (path : (x y : A) → isTrue (same x y) → x ≡ y) {z : A}
+  : (xs ys : List A) → Member z xs → Member z (union same xs ys)
+union-left xs ys m <= elim xs
+  nil ys m => absurd m
+  (x ∷ xs) ys m <= elim (has same x ys) in q
+    (x ∷ xs) ys m | true <= elim m
+      (x ∷ xs) ys (left p) | true =>
+        union-right same xs ys (subst (λ w → Member w ys) (p ⁻¹) (has-member same path x ys (subst isTrue (q ⁻¹) ⋆)))
+      (x ∷ xs) ys (right m) | true => union-left same path xs ys m
+    (x ∷ xs) ys m | false <= elim m
+      (x ∷ xs) ys (left p) | false => left p
+      (x ∷ xs) ys (right m) | false => right (union-left same path xs ys m)
+
+name-member : (n : String) (ns : List String) → isTrue (has same-text n ns) → Member n ns
+name-member n => has-member same-text string-≟-path n
+
+member-name : (n : String) (ns : List String) → Member n ns → isTrue (has same-text n ns)
+member-name n ns => member-has same-text (string-≟-refl n) ns
+
+common-member {x : Sign} (itself : isTrue (overlaps x x)) : (xs ys : List Sign) → Member x xs → Member x ys → common xs ys ≢ nil
+common-member xs ys m l p <= elim xs
+  nil ys m l p => m
+  (z ∷ xs) ys m l p <= elim (has overlaps z ys) in q
+    (z ∷ xs) ys m l p | true => no-cons p
+    (z ∷ xs) ys m l p | false <= elim m
+      (z ∷ xs) ys (left r) l p | false => subst isTrue (ap (has overlaps ◌ ys) r ∙ q) (member-has overlaps itself ys l)
+      (z ∷ xs) ys (right m) l p | false => common-member itself xs ys m l p
+
+-- What is known about the signs of a grammar and about the recursive rules around a part of it:
+-- signs in use are distinguished by their numbers, and for each recursive rule we know what it can
+-- start with, what it can continue with, and whether it can be empty.
+record Around : Type 1 where
+  used : Sign → Type 0
+  apart-by-number : (x y : Sign) → used x → used y → number-of x ≡ number-of y → x ≡ y
+  starts goes-on : String → ℕ → Type 0
+  may-be-nothing : String → Type 0
+
+-- A number that belongs to one of these signs.
+Among (W : Around) (ts : List Sign) (n : ℕ) : Type 0
+Among => (x : Sign) × Member x ts × W.used x × isTrue (overlaps x x) × number-of x ≡ n
+
+Starting (W : Around) (s : Start) (n : ℕ) : Type 0
+Starting <= elim s
+  | start xs ns => Among W xs n ⊎ (m : String) × Member m ns × W.starts m n
+
+Going-on (W : Around) (s : Seen) (n : ℕ) : Type 0
+Going-on => Starting W (goes-on-seen s) n ⊎ (m : String) × Member m (ends-of s) × W.goes-on m n
+
+among-more (W : Around) {ts us : List Sign} {n : ℕ} (f : (x : Sign) → Member x ts → Member x us) : Among W ts n → Among W us n
+among-more (x , m , rest) => (x , f x m , rest)
+
+no-common (W : Around) {ts us : List Sign} {n : ℕ} (none-of-both : common ts us ≡ nil) : Among W ts n → ¬ Among W us n
+no-common (x , m , u , o , p) (y , l , v , r , q) =>
+  common-member {x} o ts us m (subst (λ z → Member z us) (W.apart-by-number x y u v (p ∙ q ⁻¹) ⁻¹) l) none-of-both
+
+starting-left (W : Around) {n : ℕ} : (s r : Start) → Starting W s n → Starting W (or-start s r) n
+starting-left s r m <= elim s r m
+  (start xs ns) (start ys ms) (left a) => left (among-more W (λ x → union-left same-sign same-sign-path xs ys) a)
+  (start xs ns) (start ys ms) (right (k , l , h)) => right (k , union-left same-text string-≟-path ns ms l , h)
+
+starting-right (W : Around) {n : ℕ} : (s r : Start) → Starting W r n → Starting W (or-start s r) n
+starting-right s r m <= elim s r m
+  (start xs ns) (start ys ms) (left a) => left (among-more W (λ x → union-right same-sign xs ys) a)
+  (start xs ns) (start ys ms) (right (k , l , h)) => right (k , union-right same-text ns ms l , h)
+
+-- The surrounding recursive rules satisfy this obligation.
+Kept (W : Around) : Owed → Type 0
+Kept d <= elim d
+  (not-starting-with m blame ts) => (n : ℕ) → W.starts m n → ¬ Among W ts n
+  (not-going-on-at m ts) => (n : ℕ) → W.goes-on m n → ¬ Among W ts n
+  (not-going-on-into m k) => (n : ℕ) → W.goes-on m n → ¬ W.starts k n
+  (not-empty m) => ¬ W.may-be-nothing m
+
+All-kept (W : Around) : List Owed → Type 0
+All-kept ds <= elim ds
+  nil => Unit
+  (d ∷ ds) => Kept W d × All-kept W ds
+
+kept-left (W : Around) : (ds es : List Owed) → All-kept W (ds ++ es) → All-kept W ds
+kept-left ds es k <= elim ds
+  nil es k => ⋆
+  (d ∷ ds) es (h , k) => h , kept-left W ds es k
+
+kept-right (W : Around) : (ds es : List Owed) → All-kept W (ds ++ es) → All-kept W es
+kept-right ds es k <= elim ds
+  nil es k => k
+  (d ∷ ds) es (h , k) => kept-right W ds es k
+
+kept-apart (W : Around) (blame : Sign → Clash) {n : ℕ} {m : String}
+  : (ns : List String) (signs : List Sign) → All-kept W (apart-from blame ns signs) → Member m ns → W.starts m n
+    → ¬ Among W signs n
+kept-apart ns signs k l h a <= elim ns signs
+  nil ts k l h a => l
+  (n' ∷ ns) nil k l h (x , a) => a.1
+  (n' ∷ ns) (t ∷ ts) (k , ks) l h a <= elim l
+    (n' ∷ ns) (t ∷ ts) (k , ks) (left p) h a => k n (subst (λ z → W.starts z n) p h) a
+    (n' ∷ ns) (t ∷ ts) (k , ks) (right l) h a => kept-apart W blame ns (t ∷ ts) ks l h a
+
+kept-ending (W : Around) {n : ℕ} {m : String}
+  : (ns : List String) (signs : List Sign) → All-kept W (ending-before ns signs) → Member m ns → W.goes-on m n
+    → ¬ Among W signs n
+kept-ending ns signs k l h a <= elim ns signs
+  nil ts k l h a => l
+  (n' ∷ ns) nil k l h (x , a) => a.1
+  (n' ∷ ns) (t ∷ ts) (k , ks) l h a <= elim l
+    (n' ∷ ns) (t ∷ ts) (k , ks) (left p) h a => k n (subst (λ z → W.goes-on z n) p h) a
+    (n' ∷ ns) (t ∷ ts) (k , ks) (right l) h a => kept-ending W ns (t ∷ ts) ks l h a
+
+one-is-known {m k : String} : (ns ms : List String) → both-unknown ns ms ≡ nil → Member m ns → ¬ Member k ms
+one-is-known ns ms p l h <= elim ns ms
+  nil ms p l h => l
+  (n ∷ ns) nil p l h => h
+  (n ∷ ns) (m' ∷ ms) p l h => no-cons p
+
+no-each {A B : Type 0} (f : A → B) : (xs : List A) → each f xs ≡ nil → xs ≡ nil
+no-each xs p <= elim xs
+  nil p => refl
+  (x ∷ xs) p => absurd (no-cons p)
+
+-- If `meeting` finds no clash between two rules, they have no sign in common.
+do-not-meet (W : Around) (blame : Sign → Clash) {n : ℕ}
+  : (s r : Start) → (meeting blame s r).1 ≡ nil → All-kept W (meeting blame s r).2 → Starting W s n → ¬ Starting W r n
+do-not-meet s r p k a b <= elim s r a b
+  (start xs ns) (start ys ms) p k (left a) (left b) =>
+    no-common W (no-each blame (common xs ys) (nil-left _ _ p)) a b
+  (start xs ns) (start ys ms) p k (left a) (right (m , l , h)) =>
+    kept-apart W blame ms xs (kept-right W (apart-from blame ns ys) _ k) l h a
+  (start xs ns) (start ys ms) p k (right (m , l , h)) (left b) =>
+    kept-apart W blame ns ys (kept-left W (apart-from blame ns ys) _ k) l h b
+  (start xs ns) (start ys ms) p k (right (m , l , h)) (right (m' , l' , h')) =>
+    one-is-known ns ms (nil-right (each blame (common xs ys)) _ p) l l'
+
+kept-ending-each (W : Around) {n : ℕ} {m k : String}
+  : (ms : List String) → All-kept W (ending-before-each m ms) → Member k ms → W.goes-on m n → ¬ W.starts k n
+kept-ending-each ms o l h b <= elim ms
+  nil o l h b => l
+  (m' ∷ ms) (o , os) l h b <= elim l
+    (m' ∷ ms) (o , os) (left p) h b => o n h (subst (λ z → W.starts z n) p b)
+    (m' ∷ ms) (o , os) (right l) h b => kept-ending-each W ms os l h b
+
+kept-ending-circles (W : Around) {n : ℕ} {m k : String} (ms : List String)
+  : (ns : List String) → All-kept W (ending-before-circles ns ms) → Member m ns → Member k ms → W.goes-on m n → ¬ W.starts k n
+kept-ending-circles ns o l l' h b <= elim ns
+  nil o l l' h b => l
+  (n' ∷ ns) o l l' h b <= elim l
+    (n' ∷ ns) o (left p) l' h b =>
+      kept-ending-each W {n} {n'} {k} ms (kept-left W _ _ o) l' (subst (λ z → W.goes-on z n) p h) b
+    (n' ∷ ns) o (right l) l' h b => kept-ending-circles W ms ns (kept-right W (ending-before-each n' ms) _ o) l l' h b
+
+does-not-follow (W : Around) (ends : List String) {n : ℕ} {m : String}
+  : (r : Start) → All-kept W (following ends r) → Member m ends → W.goes-on m n → ¬ Starting W r n
+does-not-follow r k l h b <= elim r b
+  (start ys ms) k l h (left b) => kept-ending W ends ys (kept-left W _ _ k) l h b
+  (start ys ms) k l h (right (m' , l' , h')) =>
+    kept-ending-circles W ms ends (kept-right W (ending-before ends ys) _ k) l l' h h'

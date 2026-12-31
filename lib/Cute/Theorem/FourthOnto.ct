@@ -1,0 +1,95 @@
+open import Builtin.Path
+open import Builtin.Equiv
+open import Builtin.HLevel
+open import Cute.Truncated
+open import Cute.Connected
+open import Builtin.Nat
+open import Cute.HITs.Circle
+open import Cute.HITs.Suspension
+open import Cute.Theorem.Hopf
+open import Cute.Theorem.Freudenthal
+open import Cute.Theorem.Twist
+open import Cute.Theorem.Sign
+open import Cute.Theorem.FourthGroup
+open import Cute.Theorem.FourthOrder
+
+connected-paths {A : Type ℓ} (n : ℕ) (c : Connected (suc n) A) (x y : A) : Connected n (x ≡ y)
+connected-paths =>
+  let e = extend (suc n) c {λ z → Truncation (suc n) (x ≡ z)} (λ z → level-Truncation n) x (inside refl) in
+  (e.1 y
+   , truncation-elim n {λ t → e.1 y ≡ t} (λ t → level-path n (e.1 y) t)
+       (λ p → J {A} {x} (λ z q → e.1 z ≡ inside q) e.2 p))
+
+connected-retract {A : Type ℓ} {B : Type ℓ'} (n : ℕ) (g : B → A) (h : A → B) (r : (a : A) → g (h a) ≡ a)
+  (c : Connected n B)
+  : Connected n A
+connected-retract =>
+  (truncation-map n g c.1
+   , truncation-elim n {λ t → truncation-map n g c.1 ≡ t} (λ t → level-path n (truncation-map n g c.1) t)
+       (λ a → ap (truncation-map n g) (c.2 (inside (h a))) ∙ ap inside (r a)))
+
+ap-fibre {A : Type ℓ} {B : Type ℓ'} (f : A → B) {x y : A} (q : f x ≡ f y)
+  (z : Path (fiber f (f y)) (x , q) (y , refl))
+  : fiber (ap f {x} {y}) q
+ap-fibre => ((λ i → (z i).1) , side)
+  where
+    side : (λ i → f (z i).1) ≡ q
+    side n i <= box m
+      n = 0 ↦ (z i).2 0
+      n = 1 ↦ q i
+      i = 0 ↦ f x
+      i = 1 ↦ (z (~ n ∨ m)).2 n
+      ─────────────────────────
+      (z (i ∧ ~ n)).2 (i ∧ n)
+
+fibre-ap {A : Type ℓ} {B : Type ℓ'} (f : A → B) {x y : A} (p : x ≡ y)
+  : Path (fiber f (f y)) (x , ap f p) (y , refl)
+fibre-ap i => (p i , λ j → f (p (i ∨ j)))
+
+fibre-back {A : Type ℓ} {B : Type ℓ'} (f : A → B) {x y : A} (p : x ≡ y)
+  : ap-fibre f (ap f p) (fibre-ap f p) ≡ (p , refl)
+fibre-back v => (p , λ n i → square v n i)
+  where
+    square : Path (Path (f x ≡ f y) (ap f p) (ap f p)) (ap-fibre f (ap f p) (fibre-ap f p)).2 refl
+    square v n i <= box m
+      n = 0 ↦ f (p i)
+      n = 1 ↦ f (p i)
+      i = 0 ↦ f x
+      i = 1 ↦ f (p (~ n ∨ m ∨ n ∨ v))
+      v = 1 ↦ f (p i)
+      ───────────────────────────────
+      f (p (i ∧ (~ n ∨ n ∨ v)))
+
+connected-ap {A : Type ℓ} {B : Type ℓ'} (n : ℕ) (f : A → B) (c : (b : B) → Connected (suc n) (fiber f b))
+  (x y : A)
+  (q : f x ≡ f y)
+  : Connected n (fiber (ap f {x} {y}) q)
+connected-ap =>
+  connected-retract n (ap-fibre f q)
+    (λ u → J {_} {ap f u.1} (λ r e → Path (fiber f (f y)) (x , r) (y , refl)) (fibre-ap f u.1) u.2)
+    (λ u → J {_} {ap f u.1}
+       (λ r e → ap-fibre f r (J {_} {ap f u.1} (λ r e → Path (fiber f (f y)) (x , r) (y , refl)) (fibre-ap f u.1) e) ≡ (u.1 , e))
+       (ap (ap-fibre f (ap f u.1)) (transportRefl (fibre-ap f u.1)) ∙ fibre-back f u.1) u.2)
+    (connected-paths n (c (f y)) (x , q) (y , refl))
+
+circle-connected : Connected 1 S1
+circle-connected =>
+  (inside base
+   , truncation-elim 1 {λ t → inside base ≡ t} (λ t → level-path 1 (inside base) t)
+       (circle-prop {λ x → Path (Truncation 2 S1) (inside base) (inside x)}
+          (λ x p q → (level-Truncation 1 (inside base) (inside x) p q).1) refl))
+
+raised : S² → (north {S²} ≡ north)
+raised => loop-over north
+
+raised-connected : (p : north {S²} ≡ north) → Connected 3 (fiber raised p)
+raised-connected => freudenthal 1 (suspension-connected 1 circle-connected) north
+
+-- Every triple loop at `raised north` comes, up to a path, from the 2-sphere.
+raised-onto (w : Path (Double (raised north)) refl refl)
+  : Connected 0 (fiber (ap (ap (ap raised {north} {north}) {refl} {refl}) {refl} {refl}) w)
+raised-onto =>
+  connected-ap 0 (ap (ap raised {north} {north}) {refl} {refl})
+    (connected-ap 1 (ap raised {north} {north})
+       (connected-ap 2 raised raised-connected north north) refl refl)
+    refl refl w

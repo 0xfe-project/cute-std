@@ -1,0 +1,180 @@
+open import Builtin.Path
+open import Builtin.Equiv
+open import Builtin.HLevel
+open import Cute.Univalence
+open import Cute.HITs.Groupoid
+
+isTwoGroupoid (A : Type ℓ) : Type ℓ
+isTwoGroupoid => (x y : A) → isGroupoid (x ≡ y)
+
+data TwoGroupoidTrunc (A : Type ℓ) : Type ℓ where
+  dot : (a : A) → TwoGroupoidTrunc A
+  tesseract : (x y : TwoGroupoidTrunc A) (p q : x ≡ y) (r s : p ≡ q) (t u : r ≡ s)
+              (i j k l : 𝕀)
+              → TwoGroupoidTrunc A
+                  [ i = 0 ↦ t j k l
+                  | i = 1 ↦ u j k l
+                  | j = 0 ↦ r k l
+                  | j = 1 ↦ s k l
+                  | k = 0 ↦ p l
+                  | k = 1 ↦ q l
+                  | l = 0 ↦ x
+                  | l = 1 ↦ y ]
+
+isTwoGroupoid-Trunc {A : Type ℓ} : isTwoGroupoid (TwoGroupoidTrunc A)
+isTwoGroupoid-Trunc x y p q r s t u i j k l => tesseract x y p q r s t u i j k l
+
+isTwoGroupoid-pi {A : Type ℓ} {B : A → Type ℓ'} (h : (x : A) → isTwoGroupoid (B x))
+  : isTwoGroupoid ((x : A) → B x)
+isTwoGroupoid-pi f g p q r s t u i j k l x =>
+  h x (f x) (g x) (λ o → p o x) (λ o → q o x) (λ n o → r n o x) (λ n o → s n o x)
+    (λ m n o → t m n o x)
+    (λ m n o → u m n o x)
+    i j k l
+
+into-two {A : Type ℓ} {B : Type ℓ'} (h : isTwoGroupoid B) (f : A → B) : TwoGroupoidTrunc A → B
+into-two t <= elim t
+  (dot a) => f a
+  (tesseract x y p q r s t u i j k l) =>
+    h (into-two h f x) (into-two h f y) (λ o → into-two h f (p o)) (λ o → into-two h f (q o))
+      (λ n o → into-two h f (r n o))
+      (λ n o → into-two h f (s n o))
+      (λ m n o → into-two h f (t m n o))
+      (λ m n o → into-two h f (u m n o))
+      i j k l
+
+two-into-sets {A : Type ℓ} {Q : TwoGroupoidTrunc A → Type ℓ'}
+  (h : (x : TwoGroupoidTrunc A) → isSet (Q x))
+  (f : (a : A) → Q (dot a))
+  : (x : TwoGroupoidTrunc A) → Q x
+two-into-sets x <= elim x
+  (dot a) => f a
+  (tesseract x y p q r s t u i j k l) =>
+    prop-line
+      (λ m →
+        PathP
+          (λ n →
+            PathP
+              (λ o →
+                PathP (λ v → Q (tesseract x y p q r s t u m n o v)) (two-into-sets h f x)
+                  (two-into-sets h f y))
+              (λ v → two-into-sets h f (p v))
+              (λ v → two-into-sets h f (q v)))
+          (λ o v → two-into-sets h f (r o v))
+          (λ o v → two-into-sets h f (s o v)))
+      (set-line
+         (λ n →
+           PathP (λ o → PathP (λ v → Q (t n o v)) (two-into-sets h f x) (two-into-sets h f y))
+             (λ v → two-into-sets h f (p v))
+             (λ v → two-into-sets h f (q v)))
+         (isProp->isSet
+            (set-line
+               (λ o → PathP (λ v → Q (r o v)) (two-into-sets h f x) (two-into-sets h f y))
+               (isProp->isSet
+                  (set-line (λ v → Q (p v)) (h x) (two-into-sets h f x) (two-into-sets h f y)))
+               (λ v → two-into-sets h f (p v))
+               (λ v → two-into-sets h f (q v))))
+         (λ o v → two-into-sets h f (r o v))
+         (λ o v → two-into-sets h f (s o v)))
+      (λ n o v → two-into-sets h f (t n o v))
+      (λ n o v → two-into-sets h f (u n o v))
+      i j k l
+
+isProp-isGroupoid {A : Type ℓ} : isProp (isGroupoid A)
+isProp-isGroupoid => isProp-pi (λ x → isProp-pi (λ y → isProp-isSet))
+
+isGroupoid-subtype {A : Type ℓ} {B : A → Type ℓ'} (h : isGroupoid A)
+  (prop : (x : A) → isProp (B x))
+  : isGroupoid ((x : A) × B x)
+isGroupoid-subtype d e p q r s =>
+  let base
+    : Path (Path (d.1 ≡ e.1) (λ o → (p o).1) (λ o → (q o).1)) (λ n o → (r n o).1)
+        (λ n o → (s n o).1) =
+    h d.1 e.1 (λ o → (p o).1) (λ o → (q o).1) (λ n o → (r n o).1)
+      (λ n o → (s n o).1) in
+  λ i j k →
+    (base i j k
+     , prop-line
+         (λ m →
+           PathP (λ n → PathP (λ o → B (base m n o)) d.2 e.2) (λ o → (p o).2)
+             (λ o → (q o).2))
+         (set-line (λ n → PathP (λ o → B (r n o).1) d.2 e.2)
+            (isProp->isSet
+               (set-line (λ o → B (p o).1) (isProp->isSet (prop d.1)) d.2 e.2))
+            (λ o → (p o).2)
+            (λ o → (q o).2))
+         (λ n o → (r n o).2)
+         (λ n o → (s n o).2)
+         i j k)
+
+isGroupoid-retract {A : Type ℓ} {B : Type ℓ'} (f : A → B) (g : B → A) (t : (a : A) → g (f a) ≡ a)
+  (h : isGroupoid B)
+  : isGroupoid A
+isGroupoid-retract x y p q r s i j k <= box m
+  i = 0 ↦ t (r j k) m
+  i = 1 ↦ t (s j k) m
+  j = 0 ↦ t (p k) m
+  j = 1 ↦ t (q k) m
+  k = 0 ↦ t x m
+  k = 1 ↦ t y m
+  ────────────────────────────────────────────────────────────
+  g
+    (h (f x) (f y) (λ o → f (p o)) (λ o → f (q o)) (λ n o → f (r n o)) (λ n o → f (s n o)) i j
+       k)
+
+isGroupoid-pi {A : Type ℓ} {B : A → Type ℓ'} (h : (x : A) → isGroupoid (B x))
+  : isGroupoid ((x : A) → B x)
+isGroupoid-pi f g p q r s i j k x =>
+  h x (f x) (g x) (λ o → p o x) (λ o → q o x) (λ n o → r n o x) (λ n o → s n o x) i j k
+
+isGroupoid-Equiv {A : Type ℓ} {B : Type ℓ'} (h : isGroupoid B) : isGroupoid (A ≃ B)
+isGroupoid-Equiv <= unfolding ◌≃◌
+  => isGroupoid-subtype (isGroupoid-pi (λ _ → h)) isProp-isEquiv
+
+isGroupoid-lines {A B : Type ℓ} (h : isGroupoid B) : isGroupoid (A ≡ B)
+isGroupoid-lines => isGroupoid-retract {A ≡ B} {A ≃ B} pathToEquiv ua ua-eta (isGroupoid-Equiv h)
+
+GroupoidType : Type (ℓ + 1)
+GroupoidType => (A : Type ℓ) × isGroupoid A
+
+isTwoGroupoid-GroupoidType : isTwoGroupoid (GroupoidType ℓ)
+isTwoGroupoid-GroupoidType x y p q r s t u =>
+  let sides
+    : Path
+        (Path (Path (x.1 ≡ y.1) (λ o → (p o).1) (λ o → (q o).1)) (λ n o → (r n o).1)
+           (λ n o → (s n o).1))
+        (λ m n o → (t m n o).1)
+        (λ m n o → (u m n o).1) =
+    isGroupoid-lines y.2 (λ o → (p o).1) (λ o → (q o).1) (λ n o → (r n o).1)
+      (λ n o → (s n o).1)
+      (λ m n o → (t m n o).1)
+      (λ m n o → (u m n o).1) in
+  λ i j k l →
+    (sides i j k l
+     , prop-line
+         (λ m →
+           PathP
+             (λ n →
+               PathP (λ o → PathP (λ v → isGroupoid (sides m n o v)) x.2 y.2)
+                 (λ v → (p v).2)
+                 (λ v → (q v).2))
+             (λ o v → (r o v).2)
+             (λ o v → (s o v).2))
+         (set-line
+            (λ n →
+              PathP (λ o → PathP (λ v → isGroupoid (t n o v).1) x.2 y.2)
+                (λ v → (p v).2)
+                (λ v → (q v).2))
+            (isProp->isSet
+               (set-line (λ o → PathP (λ v → isGroupoid (r o v).1) x.2 y.2)
+                  (isProp->isSet
+                     (set-line (λ v → isGroupoid (p v).1) (isProp->isSet isProp-isGroupoid)
+                        x.2
+                        y.2))
+                  (λ v → (p v).2)
+                  (λ v → (q v).2)))
+            (λ o v → (r o v).2)
+            (λ o v → (s o v).2))
+         (λ n o v → (t n o v).2)
+         (λ n o v → (u n o v).2)
+         i j k l)

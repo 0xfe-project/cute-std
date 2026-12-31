@@ -1,0 +1,7 @@
+-- A copy of a type in a higher universe.
+data Raise (A : Type ℓ) : Type (ℓ ⊔ ℓ') where
+  raise : (a : A) → Raise A
+
+lowered {A : Type ℓ} (r : Raise ℓ ℓ' A) : A
+lowered <= elim r
+  | raise a => a

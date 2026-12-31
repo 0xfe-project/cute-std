@@ -1,0 +1,80 @@
+open import Builtin.Path
+open import Builtin.Equiv
+open import Builtin.HLevel
+open import Cute.Univalence
+open import Cute.HITs.Groupoid
+
+-- The set of elements of `A`, in which elements related by `R` are equal.
+data Quotient (A : Type ℓ) (R : A → A → Type ℓ') : Type (ℓ ⊔ ℓ') where
+  class : (a : A) → Quotient A R
+  related : (a b : A) (r : R a b) (i : 𝕀) → Quotient A R [ i = 0 ↦ class a | i = 1 ↦ class b ]
+  flat : (x y : Quotient A R) (p q : x ≡ y) (i j : 𝕀)
+         → Quotient A R [ i = 0 ↦ p j | i = 1 ↦ q j | j = 0 ↦ x | j = 1 ↦ y ]
+
+-- To define a function from a quotient into a set, give a function on `A` that
+-- has equal values on related elements.
+quotient-rec {A : Type ℓ} {R : A → A → Type ℓ'} {B : Type ℓ''} (h : isSet B) (f : A → B)
+  (same : (a b : A) → R a b → f a ≡ f b)
+  : Quotient A R → B
+quotient-rec q <= elim q
+  (class a) => f a
+  (related a b r i) => same a b r i
+  (flat x y p q i j) =>
+    h (quotient-rec h f same x) (quotient-rec h f same y) (λ k → quotient-rec h f same (p k))
+      (λ k → quotient-rec h f same (q k))
+      i j
+
+-- To prove a proposition for every element of a quotient, prove it for every class.
+quotient-prop {A : Type ℓ} {R : A → A → Type ℓ'} {P : Quotient A R → Type ℓ''}
+  (h : (x : Quotient A R) → isProp (P x))
+  (f : (a : A) → P (class a))
+  : (x : Quotient A R) → P x
+quotient-prop x <= elim x
+  (class a) => f a
+  (related a b r i) =>
+    isProp-over {Quotient A R} {P} h (λ k → related a b r k) (f a) (f b) i
+  (flat x y p q i j) =>
+    prop-line
+      (λ m → PathP (λ n → P (flat x y p q m n)) (quotient-prop h f x) (quotient-prop h f y))
+      (set-line (λ n → P (p n)) (isProp->isSet (h x)) (quotient-prop h f x) (quotient-prop h f y))
+      (λ n → quotient-prop h f (p n))
+      (λ n → quotient-prop h f (q n))
+      i j
+
+isProp-lines {A B : Type ℓ} (h : isProp B) : isProp (A ≡ B)
+isProp-lines p q =>
+  ua-eta p ⁻¹
+    ∙ ap ua
+        (equiv-path {_} {_} {pathToEquiv p} {pathToEquiv q}
+           (isProp-pi (λ _ → h) (pathToEquiv p).map (pathToEquiv q).map))
+    ∙ ua-eta q
+
+Proposition : Type (ℓ + 1)
+Proposition => (P : Type ℓ) × isProp P
+
+isSet-Proposition : isSet (Proposition ℓ)
+isSet-Proposition x y p q =>
+  pair-paths (isProp->isSet isProp-isProp) (isProp-lines y.2 (λ i → (p i).1) (λ i → (q i).1))
+
+-- For an equivalence relation, only related elements have the same class.
+same-class {A : Type ℓ} {R : A → A → Type ℓ'} (h : (a b : A) → isProp (R a b))
+  (reflexive : (a : A) → R a a)
+  (symmetric : (a b : A) → R a b → R b a)
+  (transitive : (a b c : A) → R a b → R b c → R a c)
+  (a b : A)
+  (p : class {A} {R} a ≡ class b)
+  : R a b
+same-class => subst (λ x → (to-a x).1) p (reflexive a)
+  where
+    to-same : (c d : A) → R c d → R a c ≡ R a d
+    to-same c d r =>
+      isoToPath (λ s → transitive a c d s r) (λ s → transitive a d c s (symmetric c d r))
+        (λ s → h a d _ s)
+        (λ s → h a c _ s)
+    to-a : Quotient A R → Proposition ℓ'
+    to-a =>
+      quotient-rec isSet-Proposition (λ c → (R a c , h a c))
+        (λ c d r i →
+          (to-same c d r i
+           , isProp-over {Type ℓ'} {λ P → isProp P} (λ _ → isProp-isProp) (to-same c d r) (h a c)
+               (h a d) i))

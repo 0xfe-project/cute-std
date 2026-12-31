@@ -1,0 +1,153 @@
+open import Builtin.Path
+open import Builtin.Equiv
+open import Builtin.HLevel
+open import Cute.Truncated
+open import Cute.Connected
+open import Builtin.Nat
+open import Builtin.Sum
+open import Cute.HITs.Suspension
+
+meridian {A : Type ℓ} (a : A) : north {A} ≡ south
+meridian => (merid a ◌)
+
+loop-over {A : Type ℓ} (a₀ a : A) : north {A} ≡ north
+loop-over => (merid a ◌) ∙ (merid a₀ ◌) ⁻¹
+
+along-merid {A : Type ℓ} (a x : A)
+  : PathP (north {A} ≡ merid a ◌) (loop-over a x) (merid x ◌)
+along-merid i => compPath-filler (merid x ◌) ((merid a ◌) ⁻¹) (~ i)
+
+rising {A : Type ℓ} (a : A) : PathP (north {A} ≡ merid a ◌) refl (merid a ◌)
+rising i j => merid a (i ∧ j)
+
+undone {A : Type ℓ} (a : A) : loop-over a a ≡ refl
+undone => transp (λ i → along-merid a a (~ i) ≡ rising a (~ i)) 0 refl
+
+undoing {A : Type ℓ} (a : A) : PathP (λ i → along-merid a a i ≡ rising a i) (undone a) refl
+undoing i => transp (λ j → along-merid a a (i ∨ ~ j) ≡ rising a (i ∨ ~ j)) i refl
+
+refl-left {A : Type ℓ} {a b : A} (p : a ≡ b) : refl ∙ p ≡ p
+refl-left => J {A} {a} (λ c q → refl ∙ q ≡ q) (compPath-filler refl refl ⁻¹) p
+
+there-and-back {A : Type ℓ} {a b c : A} (q : a ≡ b) (r : a ≡ c) : r ≡ q ∙ q ⁻¹ ∙ r
+there-and-back =>
+  J {A} {a} (λ d t → r ≡ t ∙ t ⁻¹ ∙ r) ((refl-left (refl ∙ r) ∙ refl-left r) ⁻¹) q
+
+back-and-there {A : Type ℓ} {a b c : A} (q : a ≡ b) (r : c ≡ b) : q ∙ r ⁻¹ ∙ r ≡ q
+back-and-there => ap (q ∙ ◌) (cancel r) ∙ compPath-filler q refl ⁻¹
+
+landed {X Y : Type ℓ} (l : X ≡ Y) {u : X} {v : Y} (p : PathP (l ◌) u v) : transport l u ≡ v
+landed k => transp (λ j → l (k ∨ j)) k (p k)
+
+along-glue {X Y Z : Type ℓ} (l : Y ≡ Z) (e : X ≃ Y) (x : X)
+  : transp (λ i → Glue (l i) [ i = 0 ↦ X , e | i = 1 ↦ Z , idEquiv Z ]) 0 x
+    ≡ transport l (e.map x)
+along-glue k =>
+  let glued : X ≡ Z = λ i → Glue (l i) [ i = 0 ↦ X , e | i = 1 ↦ Z , idEquiv Z ] in
+  transp (λ j → l (~ k ∨ j)) (~ k) (unglue (transp (λ j → glued (~ k ∧ j)) k x))
+
+height : ℕ → ℕ
+height n => n ℕ.+ suc n
+
+Near {A : Type ℓ} (n : ℕ) (a : A) (p : north {A} ≡ north) : Type ℓ
+Near => Truncation (suc (height n)) (fiber (loop-over a) p)
+
+axes {A : Type ℓ} (n : ℕ) (c : Connected (suc n) A) (a₀ : A) (p : north {A} ≡ north)
+  : (w : (a b : A) → loop-over a₀ b ≡ p → Near n a p)
+    × ((a : A) → w a a₀ ≡ (λ r → inside (a , undone a ∙ undone a₀ ⁻¹ ∙ r)))
+    × ((b : A) → w a₀ b ≡ (λ r → inside (b , r)))
+axes =>
+  wedge (suc n) (suc n) c c a₀ a₀ (λ a b → loop-over a₀ b ≡ p → Near n a p)
+    (λ a b → level-pi (suc (height n)) (λ _ → level-Truncation (height n)))
+    (λ a r → inside (a , undone a ∙ undone a₀ ⁻¹ ∙ r))
+    (λ b r → inside (b , r))
+    (λ i r → inside (a₀ , there-and-back (undone a₀) r i))
+
+exchange {A : Type ℓ} (n : ℕ) (c : Connected (suc n) A) (a₀ : A) (p : north {A} ≡ north) (a : A)
+  : Near n a₀ p → Near n a p
+exchange t <= truncation-elim (height n) t
+  .h t s => level-Truncation (height n)
+  (inside x) => (axes n c a₀ p).1 a x.1 x.2
+
+exchange-self {A : Type ℓ} (n : ℕ) (c : Connected (suc n) A) (a₀ : A) (p : north {A} ≡ north)
+  : (t : Near n a₀ p) → exchange n c a₀ p a₀ t ≡ t
+exchange-self t <= truncation-elim (height n) t
+  .h t s => level-path (height n) (exchange n c a₀ p a₀ s) s
+  (inside x) => λ i → (axes n c a₀ p).2.2 x.1 i x.2
+
+exchange-is-equivalence {A : Type ℓ} (n : ℕ) (c : Connected (suc n) A) (a₀ : A)
+  (p : north {A} ≡ north)
+  : (a : A) → isEquiv (exchange n c a₀ p a)
+exchange-is-equivalence =>
+  (extend (suc n) c {λ a → isEquiv (exchange n c a₀ p a)}
+       (λ a → prop-level (isProp-isEquiv (exchange n c a₀ p a)) n)
+       a₀
+       (subst isEquiv (funExt (exchange-self n c a₀ p) ⁻¹) (idEquiv (Near n a₀ p)).is-equivalence)).1
+
+Midway {A : Type ℓ} (n : ℕ) (a : A)
+  : PathP (λ i → north {A} ≡ merid a i → Type ℓ) (Near n a)
+      (λ p → Truncation (suc (height n)) (fiber meridian p))
+Midway i p =>
+  Truncation (suc (height n)) (fiber {A} {north {A} ≡ merid a i} (λ x → along-merid a x i) p)
+
+Code {A : Type ℓ} (n : ℕ) (c : Connected (suc n) A) (a₀ : A)
+  : (y : Susp A) → north {A} ≡ y → Type ℓ
+Code y p <= elim y
+  north p => Near n a₀ p
+  south p => Truncation (suc (height n)) (fiber meridian p)
+  (merid a i) p =>
+    Glue (Midway n a i p)
+      [ i = 0 ↦ Near n a₀ p , equivalence (exchange n c a₀ p a) (exchange-is-equivalence n c a₀ p a)
+      | i = 1 ↦
+          Truncation (suc (height n)) (fiber meridian p)
+          , idEquiv (Truncation (suc (height n)) (fiber meridian p)) ]
+
+coded {A : Type ℓ} (n : ℕ) (c : Connected (suc n) A) (a₀ : A) (y : Susp A) (p : north ≡ y)
+  : Code n c a₀ y p
+coded => J {Susp A} {north} (Code n c a₀) (inside (a₀ , undone a₀)) p
+
+exchange-start {A : Type ℓ} (n : ℕ) (c : Connected (suc n) A) (a₀ a : A)
+  : exchange n c a₀ refl a (inside (a₀ , undone a₀)) ≡ inside (a , undone a)
+exchange-start =>
+  (λ i → (axes n c a₀ refl).2.1 a i (undone a₀))
+    ∙ λ i → inside (a , back-and-there (undone a) (undone a₀) i)
+
+undone-meridian {A : Type ℓ} (n : ℕ) (a : A)
+  : transport (λ i → Midway n a i (rising a i)) (inside (a , undone a)) ≡ inside (a , refl)
+undone-meridian => landed (λ i → Midway n a i (rising a i)) (λ i → inside (a , undoing a i))
+
+coded-merid {A : Type ℓ} (n : ℕ) (c : Connected (suc n) A) (a₀ a : A)
+  : coded n c a₀ south (merid a ◌) ≡ inside (a , refl)
+coded-merid =>
+  along-glue (λ i → Midway n a i (rising a i))
+    (equivalence (exchange n c a₀ refl a) (exchange-is-equivalence n c a₀ refl a))
+    (inside (a₀ , undone a₀))
+    ∙ ap (transport (λ i → Midway n a i (rising a i))) (exchange-start n c a₀ a)
+    ∙ undone-meridian n a
+
+merid-connected {A : Type ℓ} (n : ℕ) (c : Connected (suc n) A) (a₀ : A)
+  (p : north {A} ≡ south)
+  : Connected (height n) (fiber meridian p)
+merid-connected =>
+  (coded n c a₀ south p
+   , truncation-elim (height n) {λ t → coded n c a₀ south p ≡ t}
+       (λ t → level-path (height n) (coded n c a₀ south p) t)
+       (λ (a , r) →
+          J {north ≡ south} {(merid a ◌)} (λ q s → coded n c a₀ south q ≡ inside (a , s))
+            (coded-merid n c a₀ a) r))
+
+freudenthal {A : Type ℓ} (n : ℕ) (c : Connected (suc n) A) (a₀ : A)
+  : (p : north {A} ≡ north) → Connected (height n) (fiber (loop-over a₀) p)
+freudenthal =>
+  transp
+    (λ i → (p : north ≡ merid a₀ (~ i)) → Connected (height n) (fiber (λ a → along-merid a₀ a (~ i)) p))
+    0 (merid-connected n c a₀)
+
+loops-of-suspension {A : Type ℓ} (n : ℕ) (c : Connected (suc n) A) (a₀ : A)
+  : Truncation (suc (height n)) A ≃ Truncation (suc (height n)) (north {A} ≡ north)
+loops-of-suspension => connected-map (height n) (loop-over a₀) (freudenthal n c a₀)
+
+loops-of-spheres (n : ℕ)
+  : Truncation (suc (height n)) (Ball (suc (suc n)))
+    ≃ Truncation (suc (height n)) (north {Ball (suc (suc n))} ≡ north)
+loops-of-spheres => loops-of-suspension n (ball-connected (suc n)) north

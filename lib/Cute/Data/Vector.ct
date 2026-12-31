@@ -1,0 +1,66 @@
+open import Builtin.Path
+open import Builtin.Nat
+open import Builtin.List
+
+open ℕ
+
+data Vector (A : Type ℓ) (n : ℕ) : Type ℓ where
+  empty-at : (none : n ≡ 0) → Vector A n
+  cons-at : (m : ℕ) (more : n ≡ suc m) (head : A) (tail : Vector A m) → Vector A n
+
+empty {A : Type ℓ} : Vector A 0
+empty => empty-at refl
+
+◌∷◌ {A : Type ℓ} {n : ℕ} (a : A) (v : Vector A n) : Vector A (suc n)
+◌∷◌ => cons-at n refl a v
+
+length {A : Type ℓ} : (n : ℕ) → Vector A n → ℕ
+length n xs <= elim xs
+  n (empty-at p) => 0
+  n (cons-at m p a v) => suc (length m v)
+
+length-is-index {A : Type ℓ} : (n : ℕ) (v : Vector A n) → length n v ≡ n
+length-is-index n v <= elim v
+  n (empty-at p) => p ⁻¹
+  n (cons-at m p a v) => ap suc (length-is-index m v) ∙ p ⁻¹
+
+map {A : Type ℓ} {B : Type ℓ'} (f : A → B) : (n : ℕ) → Vector A n → Vector B n
+map n xs <= elim xs
+  n (empty-at p) => empty-at p
+  n (cons-at m p a v) => cons-at m p (f a) (map f m v)
+
+map-map {A : Type ℓ} {B : Type ℓ'} {C : Type ℓ''} (f : A → B) (g : B → C)
+  : (n : ℕ) (v : Vector A n) → map g n (map f n v) ≡ map (λ a → g (f a)) n v
+map-map n v <= elim v
+  n (empty-at p) => refl
+  n (cons-at m p a v) => λ i → cons-at m p (g (f a)) (map-map f g m v i)
+
+append {A : Type ℓ} {k : ℕ} (w : Vector A k) : (n : ℕ) → Vector A n → Vector A (n + k)
+append n xs <= elim xs
+  n (empty-at p) => subst (λ x → Vector A (x + k)) (p ⁻¹) w
+  n (cons-at m p a v) => cons-at (m + k) (ap (◌ + k) p) a (append w m v)
+
+-- Appending an empty vector gives back `v`. The two sides have lengths `n + 0`
+-- and `n`, so the equality is a path over `add-zero n`.
+append-empty {A : Type ℓ}
+  : (n : ℕ) (v : Vector A n) → PathP (λ i → Vector A (add-zero n i)) (append empty n v) v
+append-empty n v <= elim v
+  n (empty-at p) => λ i →
+    transp (λ j → Vector A (add-zero (p (~ i ∧ ~ j)) i)) i
+      (empty-at (λ k → add-zero (p (~ i ∨ k)) i))
+  n (cons-at m p a v) => λ i →
+    cons-at (add-zero m i) (λ j → add-zero (p j) i) a (append-empty m v i)
+
+map-subst {A : Type ℓ} {B : Type ℓ'} (f : A → B) {n m : ℕ} (q : n ≡ m) (v : Vector A n)
+  : map f m (subst (Vector A) q v) ≡ subst (Vector B) q (map f n v)
+map-subst i =>
+  transp (λ j → Vector B (q (~ i ∨ j))) (~ i)
+    (map f (q (~ i)) (transp (λ j → Vector A (q (~ i ∧ j))) i v))
+
+map-append {A : Type ℓ} {B : Type ℓ'} (f : A → B) {k : ℕ} (w : Vector A k)
+  : (n : ℕ) (v : Vector A n)
+    → map f (n + k) (append w n v) ≡ append (map f k w) n (map f n v)
+map-append n v <= elim v
+  n (empty-at p) => map-subst f (ap (◌ + k) (p ⁻¹)) w
+  n (cons-at m p a v) =>
+    λ i → cons-at (m + k) (ap (◌ + k) p) (f a) (map-append f w m v i)

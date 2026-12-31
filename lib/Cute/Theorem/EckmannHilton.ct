@@ -1,0 +1,63 @@
+open import Builtin.Path
+
+-- Composing with `refl` on either side, as squares that agree when the path is `refl`.
+right-unit {A : Type ℓ} {a b : A} (p : a ≡ b) : p ≡ p ∙ refl
+right-unit => compPath-filler p refl
+
+left-unit {A : Type ℓ} {a b : A} (p : a ≡ b) : p ≡ refl ∙ p
+left-unit i k <= box j
+  k = 0 ↦ a
+  k = 1 ↦ p (~ i ∨ j)
+  i = 0 ↦ p k
+  ───────────────────
+  p (~ i ∧ k)
+
+-- `p` and `q` side by side, at the same time.
+beside {A : Type ℓ} {a : A} (p q : Path (a ≡ a) refl refl) : Path (a ≡ a) (refl ∙ refl) (refl ∙ refl)
+beside l => p l ∙ q l
+
+-- `p` goes first while `q` waits. Then let `q` start earlier and earlier, until
+-- both run at the same time.
+--
+-- ```tikz
+-- [thick, every node/.style={circle, draw, fill=white, inner sep=1.5pt, minimum size=16pt}]
+-- \draw (0,0) -- (0,2.4) (1,0) -- (1,2.4);
+-- \node at (0,1.7) {$p$}; \node at (1,0.7) {$q$};
+-- \node[draw=none, fill=none] at (2,1.2) {$=$};
+-- \draw (3,0) -- (3,2.4) (4,0) -- (4,2.4);
+-- \node at (3,1.2) {$p$}; \node at (4,1.2) {$q$};
+-- ```
+p-first {A : Type ℓ} {a : A} (p q : Path (a ≡ a) refl refl)
+  : ap (◌∙ refl) p ∙ ap (refl ∙◌) q ≡ beside p q ∙ refl
+p-first i => (λ l → p l ∙ q (l ∧ i)) ∙ (λ l → refl ∙ q (i ∨ l))
+
+-- `q` goes first while `p` waits, and then `p` starts earlier and earlier.
+--
+-- ```tikz
+-- [thick, every node/.style={circle, draw, fill=white, inner sep=1.5pt, minimum size=16pt}]
+-- \draw (0,0) -- (0,2.4) (1,0) -- (1,2.4);
+-- \node at (0,0.7) {$p$}; \node at (1,1.7) {$q$};
+-- \node[draw=none, fill=none] at (2,1.2) {$=$};
+-- \draw (3,0) -- (3,2.4) (4,0) -- (4,2.4);
+-- \node at (3,1.2) {$p$}; \node at (4,1.2) {$q$};
+-- ```
+q-first {A : Type ℓ} {a : A} (p q : Path (a ≡ a) refl refl)
+  : ap (refl ∙◌) q ∙ ap (◌∙ refl) p ≡ beside p q ∙ refl
+q-first i => (λ l → p (l ∧ i) ∙ q l) ∙ (λ l → p (i ∨ l) ∙ refl)
+
+-- Both orders are equal to running them side by side, so they are equal to each other.
+slide {A : Type ℓ} {a : A} (p q : Path (a ≡ a) refl refl)
+  : ap (◌∙ refl) p ∙ ap (refl ∙◌) q
+  ≡ ap (refl ∙◌) q ∙ ap (◌∙ refl) p
+slide => p-first p q ∙ q-first p q ⁻¹
+
+-- Two-dimensional loops commute, $p \cdot q = q \cdot p$. This is `slide`,
+-- after removing the `refl` beside each of them with the unit laws.
+eckmann-hilton {A : Type ℓ} {a : A} (p q : Path (a ≡ a) refl refl) : p ∙ q ≡ q ∙ p
+eckmann-hilton =>
+  transp
+    (λ t →
+      ap (right-unit ◌ (~ t)) p ∙ ap (left-unit ◌ (~ t)) q
+        ≡ ap (left-unit ◌ (~ t)) q ∙ ap (right-unit ◌ (~ t)) p)
+    0
+    (slide p q)

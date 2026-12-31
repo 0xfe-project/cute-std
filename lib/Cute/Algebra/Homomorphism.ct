@@ -1,0 +1,61 @@
+open import Builtin.Path
+open import Builtin.HLevel
+open import Cute.HITs.Groupoid
+open import Cute.Algebra.Monoid
+open import Cute.Algebra.Group
+
+-- The functions between monoids that preserve the unit and products. For groups,
+-- use their monoids: `Homomorphism G.monoid H.monoid`, see `group-homomorphism`.
+record Homomorphism ℓ ℓ' (M : Monoid ℓ) (N : Monoid ℓ') : Type (ℓ ⊔ ℓ') where
+  map : Element M → Element N
+  preserves-unit : map (unit M) ≡ unit N
+  preserves-product : (x y : Element M) → map (x · y) ≡ map x · map y
+
+-- Homomorphisms are equal if their functions are.
+homomorphism-path {M : Monoid ℓ} {N : Monoid ℓ'} {f g : Homomorphism M N}
+  (p : f.map ≡ g.map)
+  : f ≡ g
+homomorphism-path i <= split
+  i .map => p i
+  i .preserves-unit =>
+    isProp-over {Element M → Element N} {λ h → h (unit M) ≡ unit N} (λ h → isSet-Element N _ _) p
+      f.preserves-unit g.preserves-unit i
+  i .preserves-product x y =>
+    isProp-over {Element M → Element N} {λ h → h (x · y) ≡ h x · h y}
+      (λ h → isSet-Element N _ _) p (f.preserves-product x y) (g.preserves-product x y) i
+
+identity (M : Monoid ℓ) : Homomorphism M M
+identity <= split
+  .map x => x
+  .preserves-unit => refl
+  .preserves-product x y => refl
+
+right ◌∘◌
+
+◌∘◌ {L : Monoid ℓ} {M : Monoid ℓ'} {N : Monoid ℓ''} (g : Homomorphism M N)
+  (f : Homomorphism L M)
+  : Homomorphism L N
+◌∘◌ <= split
+  .map x => g.map (f.map x)
+  .preserves-unit => ap g.map f.preserves-unit ∙ g.preserves-unit
+  .preserves-product x y =>
+    ap g.map (f.preserves-product x y) ∙ g.preserves-product (f.map x) (f.map y)
+
+-- Between groups, it is enough to preserve products.
+group-homomorphism {G : Group ℓ} {H : Group ℓ'} (f : Element G.monoid → Element H.monoid)
+  (p : (x y : Element G.monoid) → f (x · y) ≡ f x · f y)
+  : Homomorphism G.monoid H.monoid
+group-homomorphism <= split
+  .map => f
+  .preserves-unit =>
+    cancel-left {H} (f G.unit)
+      (p G.unit G.unit ⁻¹ ∙ ap f (unit-left G.unit) ∙ unit-right (f G.unit) ⁻¹)
+  .preserves-product => p
+
+preserves-inverse {G : Group ℓ} {H : Group ℓ'} (f : Homomorphism G.monoid H.monoid)
+  (x : Element G.monoid)
+  : f.map (inverse x) ≡ inverse (f.map x)
+preserves-inverse =>
+  inverse-unique
+    (f.preserves-product (inverse x) x ⁻¹ ∙ ap f.map (inverse-left x) ∙ f.preserves-unit)
+    (inverse-right (f.map x))

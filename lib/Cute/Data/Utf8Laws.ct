@@ -1,0 +1,389 @@
+open import Builtin.Path
+open import Builtin.Nat
+open import Builtin.Int
+open import Builtin.Bool
+open import Builtin.Empty
+open import Builtin.Unit
+open import Builtin.If
+open import Builtin.List
+open import Builtin.Integer renaming (◌≤◌ to ◌≤ᶻ◌; ◌<◌ to ◌<ᶻ◌)
+open import Builtin.Order
+open import Builtin.Discrete
+open import Cute.Data.Division
+open import Builtin.Sum
+open import Builtin.Rune
+open import Builtin.Utf8
+open import Cute.Reasoning.Linear
+
+open ℕ
+
+natural {m n : ℕ} (p : pos m ≡ pos n) : m ≡ n
+natural => ap magnitude p
+
+behind-of (a b : ℤ) (low : 0 ≤ᶻ b) (high : b ≤ᶻ 255) : (a ℤ.* 256 ℤ.+ b) ℤ./ 256 ≡ a
+behind-of => linear (low , high)
+
+front-of (a b : ℤ) (low : 0 ≤ᶻ b) (high : b ≤ᶻ 255) : (a ℤ.* 256 ℤ.+ b) ℤ.% 256 ≡ b
+front-of => let p = behind-of a b low high in linear p
+
+joined-again (a : ℤ) : a ℤ./ 64 ℤ.* 64 ℤ.+ a ℤ.% 64 ≡ a
+joined-again => linear ⋆
+
+below-64 (a : ℤ) : a ℤ.% 64 ≤ᶻ 63
+below-64 => linear ⋆
+
+byte-front (b n : ℕ) (small : isTrue (b ≤? 255)) : (n * 256 + b) % 256 ≡ b
+byte-front => natural (front-of (pos n) (pos b) ⋆ small)
+
+byte-behind (b n : ℕ) (small : isTrue (b ≤? 255)) : (n * 256 + b) / 256 ≡ n
+byte-behind => natural (behind-of (pos n) (pos b) ⋆ small)
+
+rejoined (r : ℕ) : r / 64 * 64 + r % 64 ≡ r
+rejoined => natural (joined-again (pos r))
+
+six-bits (r : ℕ) : isTrue (r % 64 ≤? 63)
+six-bits => below-64 (pos r)
+
+sixty-fourth-above (a n : ℤ) (p : n ℤ.* 64 ℤ.+ 63 <ᶻ a) : n <ᶻ a ℤ./ 64
+sixty-fourth-above => linear p
+
+sixty-fourth-below (a n : ℤ) (p : a ≤ᶻ n ℤ.* 64 ℤ.+ 63) : a ℤ./ 64 ≤ᶻ n
+sixty-fourth-below => linear p
+
+-- Decoding gives back what was encoded
+
+after-is (b : ℕ) : (n : ℕ) → after b n ≡ suc (n * 256 + b)
+after-is n <= elim n
+  zero => refl
+  (suc n) => refl
+
+reading-after (b n : ℕ) (small : isTrue (b ≤? 255)) : reading (after b n) ≡ started b n
+reading-after =>
+  ap reading (after-is b n) ∙ λ i → started (byte-front b n small i) (byte-behind b n small i)
+
+following-after (found : ℕ → ℕ → Reading) (otherwise : Reading) (d n : ℕ) (small : isTrue (d ≤? 63))
+  : following found otherwise (after (128 + d) n) ≡ found d n
+following-after =>
+  let low : pos d ≤ᶻ 63 = small in
+  let byte : pos d ≤ᶻ 127 = linear low in
+  let given : ℕ → ℕ → Reading =
+    λ b k → if is-following b then found (b ∸ 128) k else otherwise in
+  ap (following found otherwise) (after-is (128 + d) n)
+    ∙ (λ i → given (byte-front (128 + d) n byte i) (byte-behind (128 + d) n byte i))
+    ∙ if-true (is-following (128 + d)) small
+
+code-kept (n : ℕ) (p : isTrue (is-scalar n)) : Rune.code (rune-of n) ≡ n
+code-kept <= elim (decide (is-scalar n))
+  | left q => refl
+  | right no => absurd (contradiction (is-scalar n) p no)
+
+rune-of-code : (c : Rune) → rune-of (Rune.code c) ≡ c
+rune-of-code (rune n p) =>
+  Rune.same-code (rune-of n) (rune n p) (code-kept n p)
+
+rune-rejoined (c : Rune) (width n : ℕ)
+  : begins (rune-of (Rune.code c / 64 * 64 + Rune.code c % 64)) width n ≡ begins c width n
+rune-rejoined => λ i → begins ((ap rune-of (rejoined (Rune.code c)) ∙ rune-of-code c) i) width n
+
+reads-one (c : Rune) (n : ℕ) (small : isTrue (Rune.code c ≤? 127))
+  : reading (after (Rune.code c) n) ≡ begins c 1 n
+reads-one =>
+  let r = Rune.code c in
+  let low : pos r ≤ᶻ 127 = small in
+  let byte : pos r ≤ᶻ 255 = linear low in
+  reading-after r n byte ∙ if-true (r ≤? 127) small ∙ (λ i → begins (rune-of-code c i) 1 n)
+
+reads-two (c : Rune) (n : ℕ)
+  (above : 127 <ᶻ pos (Rune.code c))
+  (small : isTrue (Rune.code c ≤? 2047))
+  : reading (two-bytes (Rune.code c) n) ≡ begins c 2 n
+reads-two =>
+  let r = Rune.code c in
+  let top : pos r ≤ᶻ 2047 = small in
+  let end : pos (r / 64) ≤ᶻ 31 = sixty-fourth-below (pos r) 31 (linear top) in
+  let byte : pos (r / 64) ≤ᶻ 63 = linear end in
+  let more : 1 <ᶻ pos (r / 64) = sixty-fourth-above (pos r) 1 above in
+  let rest = after (128 + r % 64) n in
+  reading-after (192 + r / 64) rest byte
+    ∙ if-false (r / 64 ≤? 1) more
+    ∙ if-true (r / 64 ≤? 31) end
+    ∙ following-after (ends 2 (r / 64)) (lost 1 rest) (r % 64) n (six-bits r)
+    ∙ rune-rejoined c 2 n
+
+opens-three-of (r : ℕ) (p : isTrue (is-scalar r)) (above : 2047 <ᶻ pos r)
+  : isTrue (opens-three (r / 64))
+opens-three-of =>
+  let more : 31 <ᶻ pos (r / 64) = sixty-fourth-above (pos r) 31 above in
+  isTrue-and {not (r / 64 ≤? 31)} {r / 64 ≤? 863 ∨ not (r / 64 ≤? 895)} more
+    (either-of {_} {r ≤? 55295} {not (r ≤? 57343) ∧ r ≤? 1114111} below beyond p)
+  where
+  below : isTrue (r ≤? 55295) → isTrue (r / 64 ≤? 863 ∨ not (r / 64 ≤? 895))
+  below low =>
+    let q : pos r ≤ᶻ 55295 = low in
+    or-left {r / 64 ≤? 863} (sixty-fourth-below (pos r) 863 (linear q))
+  beyond : isTrue (not (r ≤? 57343) ∧ r ≤? 1114111) → isTrue (r / 64 ≤? 863 ∨ not (r / 64 ≤? 895))
+  beyond high =>
+    let q : 57343 <ᶻ pos r = and-left {not (r ≤? 57343)} high in
+    or-right {r / 64 ≤? 863} (sixty-fourth-above (pos r) 895 q)
+
+reads-three (c : Rune) (n : ℕ)
+  (small : isTrue (Rune.code c ≤? 65535))
+  (opened : isTrue (opens-three (Rune.code c / 64)))
+  : reading (three-bytes (Rune.code c) n) ≡ begins c 3 n
+reads-three =>
+  let r = Rune.code c in
+  let x = r / 64 in
+  let top : pos r ≤ᶻ 65535 = small in
+  let middle : pos x ≤ᶻ 1023 = sixty-fourth-below (pos r) 1023 (linear top) in
+  let end : pos (x / 64) ≤ᶻ 15 = sixty-fourth-below (pos x) 15 (linear middle) in
+  let byte : pos (x / 64) ≤ᶻ 31 = linear end in
+  let last = after (128 + r % 64) n in
+  let rest = after (128 + x % 64) last in
+  let otherwise = lost 1 rest in
+  reading-after (224 + x / 64) rest byte
+    ∙ if-true (x / 64 ≤? 15) end
+    ∙ following-after (λ low → third-of-three otherwise (x / 64 * 64 + low)) otherwise (x % 64) last (six-bits x)
+    ∙ ap (λ high → third-of-three otherwise high last) (rejoined x)
+    ∙ if-true (opens-three x) opened
+    ∙ following-after (ends 3 x) (lost 2 last) (r % 64) n (six-bits r)
+    ∙ rune-rejoined c 3 n
+
+reads-four (c : Rune) (n : ℕ)
+  (above : 65535 <ᶻ pos (Rune.code c))
+  (small : pos (Rune.code c) ≤ᶻ 1114111)
+  : reading (four-bytes (Rune.code c) n) ≡ begins c 4 n
+reads-four =>
+  let r = Rune.code c in
+  let x = r / 64 in
+  let y = x / 64 in
+  let more-x : 1023 <ᶻ pos x = sixty-fourth-above (pos r) 1023 above in
+  let more : 15 <ᶻ pos y = sixty-fourth-above (pos x) 15 more-x in
+  let end-x : pos x ≤ᶻ 17407 = sixty-fourth-below (pos r) 17407 (linear small) in
+  let end : pos y ≤ᶻ 271 = sixty-fourth-below (pos x) 271 (linear end-x) in
+  let end-high : pos (y / 64) ≤ᶻ 4 = sixty-fourth-below (pos y) 4 (linear end) in
+  let byte : pos (y / 64) ≤ᶻ 15 = linear end-high in
+  let last = after (128 + r % 64) n in
+  let third = after (128 + x % 64) last in
+  let rest = after (128 + y % 64) third in
+  let otherwise = lost 1 rest in
+  reading-after (240 + y / 64) rest byte
+    ∙ following-after (λ low → third-of-four otherwise (y / 64 * 64 + low)) otherwise (y % 64) third (six-bits y)
+    ∙ ap (λ high → third-of-four otherwise high third) (rejoined y)
+    ∙ if-true (opens-four y) (isTrue-and {not (y ≤? 15)} {y ≤? 271} more end)
+    ∙ following-after (λ low → fourth-of-four (y * 64 + low)) (lost 2 third) (x % 64) last (six-bits x)
+    ∙ ap (λ high → fourth-of-four high last) (rejoined x)
+    ∙ following-after (ends 4 x) (lost 3 last) (r % 64) n (six-bits r)
+    ∙ rune-rejoined c 4 n
+
+scalar-below : (c : Rune) → pos (Rune.code c) ≤ᶻ 1114111
+scalar-below (rune r p) =>
+  either-of {_} {r ≤? 55295} {not (r ≤? 57343) ∧ r ≤? 1114111}
+    low
+    (and-right {not (r ≤? 57343)})
+    p
+  where
+  low : pos r ≤ᶻ 55295 → pos r ≤ᶻ 1114111
+  low q => linear q
+
+scalar-of : (c : Rune) → isTrue (is-scalar (Rune.code c))
+scalar-of (rune r p) => p
+
+Begins (c : Rune) (n m : ℕ) : Type 0
+Begins => (width : ℕ) × reading m ≡ begins c width n
+
+reads-back (c : Rune) (n : ℕ) : Begins c n (encoded (Rune.code c) n)
+reads-back <= by-cases (Begins c n) (Rune.code c ≤? 127)
+  .yes one => (1 , reads-one c n one)
+  .no above-one <= by-cases (Begins c n) (Rune.code c ≤? 2047)
+    .yes above-one two => (2 , reads-two c n above-one two)
+    .no above-one above-two <= by-cases (Begins c n) (Rune.code c ≤? 65535)
+      .yes above-one above-two three =>
+        (3 , reads-three c n three (opens-three-of (Rune.code c) (scalar-of c) above-two))
+      .no above-one above-two above-three => (4 , reads-four c n above-three (scalar-below c))
+
+more-after (b n : ℕ) : pos n <ᶻ pos (after b n)
+more-after =>
+  subst (λ m → pos n <ᶻ pos m) (after-is b n ⁻¹) (grown (pos n) (pos b) ⋆ ⋆)
+  where
+  grown : (a d : ℤ) → 0 ≤ᶻ a → 0 ≤ᶻ d → a <ᶻ 1 ℤ.+ (a ℤ.* 256 ℤ.+ d)
+  grown a d p q => linear (p , q)
+
+more-encoded (r n : ℕ) : pos n <ᶻ pos (encoded r n)
+more-encoded =>
+  let Grown : ℕ → Type 0 = λ m → pos n <ᶻ pos m in
+  let last = after (128 + r % 64) n in
+  let third = after (128 + r / 64 % 64) last in
+  let second = after (128 + r / 64 / 64 % 64) third in
+  let p = more-after (128 + r % 64) n in
+  let q = more-after (128 + r / 64 % 64) last in
+  let s = more-after (128 + r / 64 / 64 % 64) third in
+  by-cases Grown (r ≤? 127) (λ _ → more-after r n)
+    (λ _ →
+      by-cases Grown (r ≤? 2047) (λ _ → linear (p , (more-after (192 + r / 64) last)))
+        (λ _ →
+          by-cases Grown (r ≤? 65535)
+            (λ _ → linear (p , q , (more-after (224 + r / 64 / 64) third)))
+            (λ _ → linear (p , q , s , (more-after (240 + r / 64 / 64 / 64) second)))))
+
+runes-back : (cs : List Rune) (more : ℕ)
+  → pos (of-runes cs) ≤ᶻ pos more → runes-within more (of-runes cs) ≡ cs
+runes-back cs more p <= elim cs more
+  nil zero p => refl
+  nil (suc more) p => refl
+  (c ∷ cs) zero p =>
+    let q = more-encoded (Rune.code c) (of-runes cs) in
+    let low : 0 ≤ᶻ pos (of-runes cs) = ⋆ in
+    absurd (linear (p , q , low))
+  (c ∷ cs) (suc more) p =>
+    let n = of-runes cs in
+    let q = more-encoded (Rune.code c) n in
+    let enough : pos n ≤ᶻ pos more = linear (p , q) in
+    ap (runes-from (runes-within more)) (reads-back c n).2
+      ∙ ap (c ∷ ◌) (runes-back cs more enough)
+
+-- Encoding runes as UTF-8 and decoding them gives back the same runes.
+runes-of-runes (cs : List Rune) : runes-in (of-runes cs) ≡ cs
+runes-of-runes => runes-back cs (of-runes cs) (le-refl (pos (of-runes cs)))
+
+-- Encoding a rune in front of other bytes
+
+fewer (a k : ℤ) (low : 0 ≤ᶻ a) (p : 1 ℤ.+ a ≤ᶻ 1 ℤ.+ k) : a ℤ./ 256 ≤ᶻ k
+fewer => linear (low , p)
+
+bytes-again (a : ℤ) : a ℤ./ 256 ℤ.* 256 ℤ.+ a ℤ.% 256 ≡ a
+bytes-again => linear ⋆
+
+byte-of (a : ℤ) : a ℤ.% 256 ≤ᶻ 255
+byte-of => linear ⋆
+
+after-again (n : ℕ) : after (n % 256) (n / 256) ≡ suc n
+after-again => after-is (n % 256) (n / 256) ∙ ap suc (natural (bytes-again (pos n)))
+
+before-enough : (more k m n : ℕ) → pos m ≤ᶻ pos more → pos m ≤ᶻ pos k
+  → before-within more m n ≡ before-within k m n
+before-enough more k m n p q <= elim more k m
+  zero zero m n p q => refl
+  zero (suc k) zero n p q => refl
+  zero (suc k) (suc m) n p q => absurd p
+  (suc more) zero zero n p q => refl
+  (suc more) zero (suc m) n p q => absurd q
+  (suc more) (suc k) zero n p q => refl
+  (suc more) (suc k) (suc m) n p q =>
+    ap (after (m % 256))
+      (before-enough more k (m / 256) n (fewer (pos m) (pos more) ⋆ p) (fewer (pos m) (pos k) ⋆ q))
+
+before-after (b m n : ℕ) (small : isTrue (b ≤? 255)) : before (after b m) n ≡ after b (before m n)
+before-after =>
+  let whole = m * 256 + b in
+  let least : (a d : ℤ) → 0 ≤ᶻ a → 0 ≤ᶻ d → a ≤ᶻ a ℤ.* 256 ℤ.+ d = λ a d p q → linear (p , q) in
+  ap (λ k → before k n) (after-is b m)
+    ∙ (λ i → after (byte-front b m small i) (before-within whole (byte-behind b m small i) n))
+    ∙ ap (after b)
+        (before-enough whole m m n (least (pos m) (pos b) ⋆ ⋆) (le-refl (pos m)))
+
+before-nothing (m : ℕ) : before m 0 ≡ m
+before-nothing => within m m (le-refl (pos m))
+  where
+  within : (more k : ℕ) → pos k ≤ᶻ pos more → before-within more k 0 ≡ k
+  within more k p <= elim more k
+    zero zero p => refl
+    zero (suc k) p => absurd p
+    (suc more) zero p => refl
+    (suc more) (suc k) p =>
+      ap (after (k % 256)) (within more (k / 256) (fewer (pos k) (pos more) ⋆ p)) ∙ after-again k
+
+before-assoc (a b c : ℕ) : before (before a b) c ≡ before a (before b c)
+before-assoc => within a a
+  where
+  within : (more k : ℕ) → before (before-within more k b) c ≡ before-within more k (before b c)
+  within more k <= elim more k
+    zero k => refl
+    (suc more) zero => refl
+    (suc more) (suc k) =>
+      before-after (k % 256) (before-within more (k / 256) b) c (byte-of (pos k))
+        ∙ ap (after (k % 256)) (within more (k / 256))
+
+if-along (f : ℕ → ℕ) (b : Bool) {x y z w : ℕ}
+  : (isTrue b → f x ≡ z) → (isTrue (not b) → f y ≡ w) → f (if b then x else y) ≡ (if b then z else w)
+if-along p q <= elim b
+  p q | true => p ⋆
+  p q | false => q ⋆
+
+before-two (a b n k : ℕ) (p : isTrue (a ≤? 255)) (q : isTrue (b ≤? 255))
+  : before (after a (after b n)) k ≡ after a (after b (before n k))
+before-two => before-after a (after b n) k p ∙ ap (after a) (before-after b n k q)
+
+before-three (a b c n k : ℕ)
+  (p : isTrue (a ≤? 255)) (q : isTrue (b ≤? 255)) (s : isTrue (c ≤? 255))
+  : before (after a (after b (after c n))) k ≡ after a (after b (after c (before n k)))
+before-three => before-after a (after b (after c n)) k p ∙ ap (after a) (before-two b c n k q s)
+
+before-four (a b c d n k : ℕ)
+  (p : isTrue (a ≤? 255)) (q : isTrue (b ≤? 255)) (s : isTrue (c ≤? 255)) (t : isTrue (d ≤? 255))
+  : before (after a (after b (after c (after d n)))) k ≡ after a (after b (after c (after d (before n k))))
+before-four =>
+  before-after a (after b (after c (after d n))) k p ∙ ap (after a) (before-three b c d n k q s t)
+
+follower (a : ℤ) : 128 ℤ.+ a ℤ.% 64 ≤ᶻ 255
+follower => linear ⋆
+
+two-before (r n k : ℕ) (top : pos r ≤ᶻ 2047) : before (two-bytes r n) k ≡ two-bytes r (before n k)
+two-before =>
+  before-two (192 + r / 64) (128 + r % 64) n k (high (pos r) top) (follower (pos r))
+  where
+  high : (a : ℤ) → a ≤ᶻ 2047 → 192 ℤ.+ a ℤ./ 64 ≤ᶻ 255
+  high a p => linear p
+
+three-before (r n k : ℕ) (top : pos r ≤ᶻ 65535) : before (three-bytes r n) k ≡ three-bytes r (before n k)
+three-before =>
+  before-three (224 + r / 64 / 64) (128 + r / 64 % 64) (128 + r % 64) n k (high (pos r) top)
+    (follower (pos (r / 64)))
+    (follower (pos r))
+  where
+  high : (a : ℤ) → a ≤ᶻ 65535 → 224 ℤ.+ a ℤ./ 64 ℤ./ 64 ≤ᶻ 255
+  high a p =>
+    let once = sixty-fourth-below a 1023 p in
+    let twice = sixty-fourth-below (a ℤ./ 64) 15 once in
+    linear twice
+
+four-before (r n k : ℕ) (top : pos r ≤ᶻ 1114111) : before (four-bytes r n) k ≡ four-bytes r (before n k)
+four-before =>
+  before-four (240 + r / 64 / 64 / 64) (128 + r / 64 / 64 % 64) (128 + r / 64 % 64) (128 + r % 64) n k
+    (high (pos r) top)
+    (follower (pos (r / 64 / 64)))
+    (follower (pos (r / 64)))
+    (follower (pos r))
+  where
+  high : (a : ℤ) → a ≤ᶻ 1114111 → 240 ℤ.+ a ℤ./ 64 ℤ./ 64 ℤ./ 64 ≤ᶻ 255
+  high a p =>
+    let once = sixty-fourth-below a 17407 p in
+    let twice = sixty-fourth-below (a ℤ./ 64) 271 once in
+    let thrice = sixty-fourth-below (a ℤ./ 64 ℤ./ 64) 4 (linear twice) in
+    linear thrice
+
+encoded-before (r n k : ℕ) (top : pos r ≤ᶻ 1114111) : before (encoded r n) k ≡ encoded r (before n k)
+encoded-before =>
+  let onward : ℕ → ℕ = λ m → before m k in
+  let all = before n k in
+  let from-three : ℕ → ℕ = λ m → if r ≤? 65535 then three-bytes r m else four-bytes r m in
+  let from-two : ℕ → ℕ = λ m → if r ≤? 2047 then two-bytes r m else from-three m in
+  if-along onward (r ≤? 127) {after r n} {from-two n} {after r all} {from-two all}
+    (λ p → before-after r n k (one (pos r) p))
+    (λ _ →
+      if-along onward (r ≤? 2047) {two-bytes r n} {from-three n} {two-bytes r all} {from-three all}
+        (two-before r n k)
+        (λ _ →
+          if-along onward (r ≤? 65535) {three-bytes r n} {four-bytes r n} {three-bytes r all} {four-bytes r all}
+            (three-before r n k)
+            (λ _ → four-before r n k top)))
+  where
+  one : (a : ℤ) → a ≤ᶻ 127 → a ≤ᶻ 255
+  one a p => linear p
+
+-- The encoding of two lists appended is the two encodings joined.
+of-runes-append : (cs ds : List Rune) → of-runes (cs ++ ds) ≡ before (of-runes cs) (of-runes ds)
+of-runes-append cs ds <= elim cs
+  nil ds => refl
+  (c ∷ cs) ds =>
+    ap (encoded (Rune.code c)) (of-runes-append cs ds)
+      ∙ encoded-before (Rune.code c) (of-runes cs) (of-runes ds) (scalar-below c) ⁻¹

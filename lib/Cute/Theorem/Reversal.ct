@@ -1,0 +1,211 @@
+open import Builtin.Path
+open import Builtin.HLevel
+open import Cute.HITs.Circle
+open import Cute.HITs.Suspension
+open import Cute.Theorem.EckmannHilton
+open import Cute.Theorem.Freudenthal
+open import Cute.Theorem.Twist
+open import Cute.Theorem.Sign
+open import Cute.Theorem.FourthGroup
+open import Cute.Theorem.FourthOrder
+open import Cute.Theorem.FourthOnto
+open import Cute.Connected
+open import Builtin.Equiv
+
+-- The function out of the 2-sphere that a double loop describes.
+lift-ring {A : Type ℓ} {a : A} (w : Double a) : S1 → a ≡ a
+lift-ring x <= elim x
+  base => refl
+  (loop i) => w i
+
+lift {A : Type ℓ} {a : A} (w : Double a) : S² → A
+lift x <= elim x
+  north => a
+  south => a
+  (merid x k) => lift-ring w x k
+
+-- Every function out of the 2-sphere is described by what it does to `second`.
+lifted-ring {A : Type ℓ} (f : S² → A)
+  : (x : S1) → PathP (λ k → lift (λ i k → f (second i k)) (merid x k) ≡ f (merid x k)) refl (λ m → f (merid base m))
+lifted-ring x <= elim x
+  base => λ k m → f (merid base (k ∧ m))
+  (loop i) => λ k m →
+    f (hfill (λ m → [ i = 0 ↦ merid base (k ∧ ~ m)
+                    | i = 1 ↦ merid base (k ∧ ~ m)
+                    | k = 0 ↦ north
+                    | k = 1 ↦ merid base (~ m) ])
+         (merid (loop i) k) (~ m))
+
+lifted {A : Type ℓ} (f : S² → A) : (x : S²) → lift (λ i k → f (second i k)) x ≡ f x
+lifted x <= elim x
+  north => refl
+  south => λ m → f (merid base m)
+  (merid x k) => lifted-ring f x k
+
+
+-- Turns the circle around.
+backwards : S1 → S1
+backwards x <= elim x
+  base => base
+  (loop i) => loop (~ i)
+
+mirror : S² → S²
+mirror x <= elim x
+  north => north
+  south => south
+  (merid x k) => merid (backwards x) k
+
+mirror-second : (λ i k → mirror (second i k)) ≡ second ⁻¹
+mirror-second n i k <= box m
+  n = 0 ↦ mirror (hfill (λ m → [ i = 0 ↦ merid base (k ∧ ~ m)
+                               | i = 1 ↦ merid base (k ∧ ~ m)
+                               | k = 0 ↦ north
+                               | k = 1 ↦ merid base (~ m) ]) (merid (loop i) k) m)
+  n = 1 ↦ hfill (λ m → [ i = 0 ↦ merid base (k ∧ ~ m)
+                       | i = 1 ↦ merid base (k ∧ ~ m)
+                       | k = 0 ↦ north
+                       | k = 1 ↦ merid base (~ m) ]) (merid (loop (~ i)) k) m
+  i = 0 ↦ merid base (k ∧ ~ m)
+  i = 1 ↦ merid base (k ∧ ~ m)
+  k = 0 ↦ north
+  k = 1 ↦ merid base (~ m)
+  ────────────────────────────────────────────────────────────
+  merid (loop (~ i)) k
+
+lift-mirror-ring {A : Type ℓ} {a : A} (w : Double a)
+  : (x : S1) → PathP (λ k → lift-ring w (backwards x) k ≡ lift-ring (w ⁻¹) x k) refl refl
+lift-mirror-ring x <= elim x
+  base => λ k n → a
+  (loop i) => λ k n → w (~ i) k
+
+lift-mirror {A : Type ℓ} {a : A} (w : Double a) : (x : S²) → lift w (mirror x) ≡ lift (w ⁻¹) x
+lift-mirror x <= elim x
+  north => refl
+  south => refl
+  (merid x k) => lift-mirror-ring w x k
+
+
+lift-map-ring {A : Type ℓ} {B : Type ℓ'} (f : A → B) {a : A} (w : Double a)
+  : (x : S1) → PathP (λ k → lift-ring (λ i k → f (w i k)) x k ≡ f (lift-ring w x k)) refl refl
+lift-map-ring x <= elim x
+  base => λ k n → f a
+  (loop i) => λ k n → f (w i k)
+
+lift-map {A : Type ℓ} {B : Type ℓ'} (f : A → B) {a : A} (w : Double a)
+  : (x : S²) → lift (λ i k → f (w i k)) x ≡ f (lift w x)
+lift-map x <= elim x
+  north => refl
+  south => refl
+  (merid x k) => lift-map-ring f w x k
+
+
+lift-second {A : Type ℓ} {a : A} (w : Double a) : w ≡ (λ i k → lift w (second i k))
+lift-second n i k <= box m
+  n = 0 ↦ w i k
+  n = 1 ↦ lift w (hfill (λ m → [ i = 0 ↦ merid base (k ∧ ~ m)
+                               | i = 1 ↦ merid base (k ∧ ~ m)
+                               | k = 0 ↦ north
+                               | k = 1 ↦ merid base (~ m) ]) (merid (loop i) k) m)
+  i = 0 ↦ a
+  i = 1 ↦ a
+  k = 0 ↦ a
+  k = 1 ↦ a
+  ────────────────────────────────────────────────────────────
+  w i k
+
+closed {A : Type ℓ} {a b : A} (p : a ≡ b) (w : Double p) : Double (refl {A} {a})
+closed i j k <= box m
+  i = 0 ↦ p (k ∧ ~ m)
+  i = 1 ↦ p (k ∧ ~ m)
+  j = 0 ↦ p (k ∧ ~ m)
+  j = 1 ↦ p (k ∧ ~ m)
+  k = 0 ↦ a
+  k = 1 ↦ p (~ m)
+  ───────────────────
+  w i j k
+
+DoubleLoop (A : Type ℓ) : Type ℓ
+DoubleLoop => (a : A) × Double a
+
+closings {A : Type ℓ} {a b : A} (p : a ≡ b)
+  : (w : Double p)
+    → Path (DoubleLoop (a ≡ a)) (p ∙ p ⁻¹ , λ i j → w i j ∙ p ⁻¹) (refl , closed p w)
+closings =>
+  J {A} {a}
+    (λ b p → (w : Double p) → Path (DoubleLoop (a ≡ a)) (p ∙ p ⁻¹ , λ i j → w i j ∙ p ⁻¹) (refl , closed p w))
+    (λ w →
+      (λ n → (compPath-filler refl refl (~ n) , λ i j → compPath-filler (w i j) refl (~ n)))
+        ∙ (λ n → (refl , λ i j k →
+             hfill (λ m → [ i = 0 ↦ a
+                          | i = 1 ↦ a
+                          | j = 0 ↦ a
+                          | j = 1 ↦ a
+                          | k = 0 ↦ a
+                          | k = 1 ↦ a ]) (w i j k) n)))
+    p
+
+ascend : S² → (north {S²} ≡ north)
+ascend => lift third
+
+raised-is-ascend : raised ≡ ascend
+raised-is-ascend =>
+  funExt (lifted raised) ⁻¹
+    ∙ ap (λ (z : DoubleLoop (north {S²} ≡ north)) → lift z.2)
+        (closings (merid north ◌) (λ i j k → merid (second i j) k))
+
+ascend-connected : (p : north {S²} ≡ north) → Connected 3 (fiber ascend p)
+ascend-connected =>
+  subst (λ (f : S² → (north {S²} ≡ north)) → (p : north {S²} ≡ north) → Connected 3 (fiber f p))
+    raised-is-ascend raised-connected
+
+Third : Type 0
+Third => Path (Double (north {S1})) refl refl
+
+Fourth : Type 0
+Fourth => Path (Path (Double (north {S²})) refl refl) refl refl
+
+ascending : Third → Fourth
+ascending q i j k => ascend (q i j k)
+
+ascending-onto (w : Fourth) : Connected 0 (fiber ascending w)
+ascending-onto =>
+  connected-ap 0 (ap (ap ascend {north} {north}) {refl} {refl})
+    (connected-ap 1 (ap ascend {north} {north})
+       (connected-ap 2 ascend ascend-connected north north) refl refl)
+    refl refl w
+
+after-map {A : Type ℓ} {B : Type ℓ'} (f : A → B) {a : A} (q : Double a) (p : a ≡ a)
+  : (λ i → ap f (after q p i)) ≡ after (λ i k → f (q i k)) (ap f p)
+after-map n i k <= box m
+  n = 0 ↦ f (hfill (λ m → [ i = 0 ↦ p k | i = 1 ↦ p k | k = 0 ↦ a | k = 1 ↦ q i m ]) (p k) m)
+  n = 1 ↦ hfill (λ m → [ i = 0 ↦ f (p k) | i = 1 ↦ f (p k) | k = 0 ↦ f a | k = 1 ↦ f (q i m) ]) (f (p k)) m
+  i = 0 ↦ f (p k)
+  i = 1 ↦ f (p k)
+  k = 0 ↦ f a
+  k = 1 ↦ f (q i m)
+  ────────────────────────────────────────────────────────────
+  f (p k)
+
+self-exchange {A : Type ℓ} {a : A} (q : Double a) : Path (Double a) refl refl
+self-exchange => sphere (turned-twice (after q) refl)
+
+exchange-map {A : Type ℓ} {B : Type ℓ'} (f : A → B) {a : A} (q : Double a)
+  : (λ i j k → f (self-exchange q i j k)) ≡ self-exchange (λ i k → f (q i k))
+exchange-map =>
+  sphere-map (ap f {a} {a}) (after q) (after (λ i k → f (q i k))) (after-map f q) refl
+
+ascending-exchange : ascending (self-exchange second) ≡ fourth
+ascending-exchange => exchange-map ascend second ∙ ap self-exchange (lift-second third ⁻¹)
+
+mirrored : Third → Third
+mirrored q i j k => mirror (q i j k)
+
+mirrored-exchange : mirrored (self-exchange second) ≡ self-exchange second
+mirrored-exchange => exchange-map mirror second ∙ ap self-exchange mirror-second ∙ sphere-reversed second
+
+ascending-mirrored (q : Third) : ascending (mirrored q) ≡ ascending q ⁻¹
+ascending-mirrored =>
+  (λ n i j k → lift-mirror third (q i j k) n)
+    ∙ (λ n i j k → lift (third-innermost third (~ n)) (q i j k))
+    ∙ (λ n i j k → lift-map ◌⁻¹ third (q i j k) n)
+    ∙ innermost (ascending q)

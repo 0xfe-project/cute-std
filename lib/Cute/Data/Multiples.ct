@@ -1,0 +1,98 @@
+open import Builtin.Path
+open import Builtin.Nat
+open import Builtin.Int
+open import Builtin.Integer
+open import Cute.Data.IntegerLaws
+
+open ℕ
+
+many : ℕ → ℤ → ℤ
+many n v <= elim n
+  zero v => 0
+  (suc n) v => v ℤ.+ many n v
+
+many-add : (p q : ℕ) (v : ℤ) → many p v ℤ.+ many q v ≡ many (p + q) v
+many-add p q v <= elim p
+  zero q v => zero-plus (many q v)
+  (suc p) q v => plus-assoc v (many p v) (many q v) ∙ ap (v ℤ.+ ◌) (many-add p q v)
+
+many-plus : (n : ℕ) (a b : ℤ) → many n (a ℤ.+ b) ≡ many n a ℤ.+ many n b
+many-plus n a b <= elim n
+  zero a b => refl
+  (suc n) a b =>
+    ap (a ℤ.+ b ℤ.+ ◌) (many-plus n a b) ∙ plus-swap a b (many n a) (many n b)
+
+many-nothing : (n : ℕ) → many n 0 ≡ 0
+many-nothing n <= elim n
+  zero => refl
+  (suc n) => zero-plus (many n 0) ∙ many-nothing n
+
+many-many : (n c : ℕ) (v : ℤ) → many n (many c v) ≡ many (n * c) v
+many-many n c v <= elim n
+  zero c v => refl
+  (suc n) c v => ap (many c v ℤ.+ ◌) (many-many n c v) ∙ many-add c (n * c) v
+
+many-pos : (n k : ℕ) → many n (pos k) ≡ pos (n * k)
+many-pos n k <= elim n
+  zero k => refl
+  (suc n) k => ap (pos k ℤ.+ ◌) (many-pos n k)
+
+negsuc-negNat : (k m : ℕ) → negsuc k ℤ.+ negNat m ≡ negNat (suc k + m)
+negsuc-negNat k m <= elim m
+  k zero => ap negsuc (add-zero k ⁻¹)
+  k (suc m) => ap negsuc (add-suc k m ⁻¹)
+
+many-negsuc : (n k : ℕ) → many n (negsuc k) ≡ negNat (n * suc k)
+many-negsuc n k <= elim n
+  zero k => refl
+  (suc n) k => ap (negsuc k ℤ.+ ◌) (many-negsuc n k) ∙ negsuc-negNat k (n * suc k)
+
+times-pos : (n : ℕ) (x : ℤ) → pos n ℤ.* x ≡ many n x
+times-pos n x <= elim x
+  n (pos k) => many-pos n k ⁻¹
+  n (negsuc k) => many-negsuc n k ⁻¹
+
+times-negsuc : (n : ℕ) (x : ℤ) → negsuc n ℤ.* x ≡ ℤ.- many (suc n) x
+times-negsuc n x <= elim x
+  n (pos k) => ap ℤ.-◌ (many-pos (suc n) k ⁻¹)
+  n (negsuc k) => ap ℤ.-◌ (many-negsuc (suc n) k ⁻¹)
+
+mul-zero : (n : ℕ) → n * 0 ≡ 0
+mul-zero n <= elim n
+  zero => refl
+  (suc n) => mul-zero n
+
+add-exchange (a b c : ℕ) : a + (b + c) ≡ b + (a + c)
+add-exchange => add-assoc a b c ⁻¹ ∙ ap (◌ + c) (add-comm a b) ∙ add-assoc b a c
+
+mul-suc : (n k : ℕ) → n * suc k ≡ n + n * k
+mul-suc n k <= elim n
+  zero k => refl
+  (suc n) k => ap suc (ap (k + ◌) (mul-suc n k) ∙ add-exchange k n (n * k))
+
+mul-comm : (m n : ℕ) → m * n ≡ n * m
+mul-comm m n <= elim m
+  zero n => mul-zero n ⁻¹
+  (suc m) n => ap (n + ◌) (mul-comm m n) ∙ mul-suc n m ⁻¹
+
+mul-plus : (a b c : ℕ) → (a + b) * c ≡ a * c + b * c
+mul-plus a b c <= elim a
+  zero b c => refl
+  (suc a) b c => ap (c + ◌) (mul-plus a b c) ∙ add-assoc c (a * c) (b * c) ⁻¹
+
+plus-mul (a b c : ℕ) : a * (b + c) ≡ a * b + a * c
+plus-mul =>
+  mul-comm a (b + c) ∙ mul-plus b c a ∙ ap (◌ + c * a) (mul-comm b a)
+    ∙ ap (a * b + ◌) (mul-comm c a)
+
+mul-assoc : (a b c : ℕ) → a * b * c ≡ a * (b * c)
+mul-assoc a b c <= elim a
+  zero b c => refl
+  (suc a) b c => mul-plus b (a * b) c ∙ ap (b * c + ◌) (mul-assoc a b c)
+
+times-comm : (a b : ℤ) → a ℤ.* b ≡ b ℤ.* a
+times-comm a b <= elim a b
+  (pos m) (pos n) => ap pos (mul-comm m n)
+  (pos m) (negsuc n) => ap negNat (mul-comm m (suc n))
+  (negsuc m) (pos n) => ap negNat (mul-comm (suc m) n)
+  (negsuc m) (negsuc n) => ap pos (mul-comm (suc m) (suc n))

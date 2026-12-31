@@ -1,0 +1,140 @@
+open import Builtin.Path
+open import Builtin.Equiv
+open import Builtin.Bool
+open import Builtin.Empty
+open import Builtin.Unit
+open import Builtin.Sum
+open import Builtin.HLevel
+open import Cute.HITs.Suspension
+open import Cute.HITs.Truncation
+open import Cute.Raise
+
+Holds : Type ℓ
+Holds => Raise Unit
+
+yes : Holds ℓ
+yes => raise ⋆
+
+isProp-Holds : isProp (Holds ℓ)
+isProp-Holds (raise ⋆) (raise ⋆) => refl
+
+isProp-Empty : isProp Empty
+isProp-Empty x _ => absurd x
+
+-- A proposition that holds is equal to the unit type of its universe.
+holds {P : Type ℓ} (h : isProp P) (p : P) : Holds ≡ P
+holds => isoToPath (λ _ → p) (λ _ → yes) (h p ◌) (isProp-Holds yes ◌)
+
+-- The type of paths from the north pole of a suspension: trivial at the north pole, and P at the south pole.
+FromNorth {P : Type ℓ} (h : isProp P) : Susp P → Type ℓ
+FromNorth s <= elim s
+  north => Holds
+  south => P
+  (merid p i) => holds h p i
+
+FromSouth {P : Type ℓ} (h : isProp P) : Susp P → Type ℓ
+FromSouth s <= elim s
+  north => P
+  south => Holds
+  (merid p i) => holds h p (~ i)
+
+path-from-north {P : Type ℓ} (h : isProp P) : (y : Susp P) → FromNorth h y → north ≡ y
+path-from-north y p <= elim y
+  north _ => refl
+  south p => (merid p ◌)
+  (merid p i) u j <= box k
+    i = 0 ↦ north
+    i = 1 ↦ merid (h p u k) j
+    j = 0 ↦ north
+    j = 1 ↦ merid p i
+    ─────────────────────────
+    merid p (i ∧ j)
+
+path-from-south {P : Type ℓ} (h : isProp P) : (y : Susp P) → FromSouth h y → south ≡ y
+path-from-south y p <= elim y
+  north p => (merid p ◌) ⁻¹
+  south _ => refl
+  (merid p i) u j <= box k
+    i = 0 ↦ merid (h p u k) (~ j)
+    i = 1 ↦ south
+    j = 0 ↦ south
+    j = 1 ↦ merid p i
+    ─────────────────────────────
+    merid p (i ∨ ~ j)
+
+susp-prop {P : Type ℓ} {Q : Susp P → Type ℓ'} (prop : (x : Susp P) → isProp (Q x))
+  (n : Q north) (s : Q south)
+  : (x : Susp P) → Q x
+susp-prop x <= elim x
+  north => n
+  south => s
+  (merid p i) => isProp-over {Susp P} {Q} prop (merid p ◌) n s i
+
+isProp-FromNorth {P : Type ℓ} (h : isProp P) : (y : Susp P) → isProp (FromNorth h y)
+isProp-FromNorth => susp-prop (λ _ → isProp-isProp) isProp-Holds h
+
+isProp-FromSouth {P : Type ℓ} (h : isProp P) : (y : Susp P) → isProp (FromSouth h y)
+isProp-FromSouth => susp-prop (λ _ → isProp-isProp) h isProp-Holds
+
+isSet-Susp {P : Type ℓ} (h : isProp P) : isSet (Susp P)
+isSet-Susp x <= susp-prop x
+  .prop x y => isProp-pi (λ z → isProp-isProp)
+  north => paths-agree (FromNorth h) (isProp-FromNorth h) yes (path-from-north h)
+  south => paths-agree (FromSouth h) (isProp-FromSouth h) yes (path-from-south h)
+
+poles-meet {P : Type ℓ} (h : isProp P) (q : north {P} ≡ south) : P
+poles-meet => subst (FromNorth h) q yes
+
+-- The axiom of choice for sets: every surjection onto a set has a section. `Type 0` suffices.
+Choice : Type (ℓ + 1)
+Choice =>
+  {A : Type 0} {B : Type ℓ} → isSet A → isSet B → (f : A → B) → ((b : B) → Trunc (fiber f b))
+    → Trunc ((g : B → A) × ((b : B) → f (g b) ≡ b))
+
+pole {P : Type ℓ} : Bool → Susp P
+pole b <= elim b
+  false => north
+  true => south
+
+onto-poles {P : Type ℓ} : (x : Susp P) → Trunc (fiber (pole {P}) x)
+onto-poles x <= susp-prop x
+  .prop x y => squash
+  north => inc (false , refl)
+  south => inc (true , refl)
+
+same-bool : Discrete Bool
+same-bool x y <= elim x y
+  false false => left refl
+  false true => right (λ p → true-is-not-false (p ⁻¹))
+  true false => right true-is-not-false
+  true true => left refl
+
+isSet-Bool : isSet Bool
+isSet-Bool => hedberg same-bool
+
+Decided (P : Type ℓ) : Type ℓ
+Decided => P ⊎ ¬ P
+
+isProp-Decided {P : Type ℓ} (h : isProp P) : isProp (Decided P)
+isProp-Decided x y <= elim x y
+  (left p) (left q) => ap left (h p q)
+  (left p) (right no) => absurd (no p)
+  (right no) (left p) => absurd (no p)
+  (right f) (right g) => ap right (isProp-pi (λ _ → isProp-Empty) f g)
+
+-- A section picks a Boolean for each pole. Comparing the picks with the poles decides P.
+from-picks {P : Type ℓ} (h : isProp P) (g : Susp P → Bool)
+  (section : (x : Susp P) → pole (g x) ≡ x)
+  : (a b : Bool) → g north ≡ a → g south ≡ b → Decided P
+from-picks a b p q <= elim a b
+  _ false p q => left (poles-meet h (ap pole q ⁻¹ ∙ section south))
+  true true p q => left (poles-meet h (section north ⁻¹ ∙ ap pole p))
+  false true p q => right (λ x → true-is-not-false (q ⁻¹ ∙ ap g (merid x ◌) ⁻¹ ∙ p))
+
+-- Diaconescu's theorem: the axiom of choice makes every proposition decidable.
+choice-decides (choice : Choice ℓ) (P : Type ℓ) (h : isProp P) : Decided P
+choice-decides =>
+  let decided : (g : Susp P → Bool) × ((x : Susp P) → pole (g x) ≡ x) → Decided P =
+    λ picks →
+      from-picks h picks.1 picks.2 (picks.1 north) (picks.1 south) refl refl in
+  rec (isProp-Decided h) decided (choice isSet-Bool (isSet-Susp h) pole onto-poles)

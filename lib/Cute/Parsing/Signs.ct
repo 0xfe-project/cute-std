@@ -1,0 +1,308 @@
+open import Builtin.Nat
+open import Builtin.Bool
+open import Builtin.If
+open import Builtin.Integer
+open import Builtin.List
+open import Builtin.String
+
+both : Bool → Bool → Bool
+both c b <= elim c
+  true b => b
+  false b => false
+
+either : Bool → Bool → Bool
+either c b <= elim c
+  true b => true
+  false b => b
+
+is-not : Bool → Bool
+is-not b <= elim b
+  true => false
+  false => true
+
+data Maybe (A : Type 0) : Type 0 where
+  none : Maybe A
+  just : (a : A) → Maybe A
+
+same-text (s t : String) : Bool
+same-text => s String.≟ t
+
+each {A B : Type 0} (f : A → B) : List A → List B
+each xs <= elim xs
+  nil => nil
+  (x ∷ xs) => f x ∷ each f xs
+
+when {A : Type 0} : Bool → List A → List A
+when b xs <= elim b
+  true xs => xs
+  false xs => nil
+
+is-nil {A : Type 0} : List A → Bool
+is-nil xs <= elim xs
+  nil => true
+  (x ∷ xs) => false
+
+-- What a rule expects of the next token: this exact word, or this kind of
+-- token. A rule over characters expects a character in a range.
+data Sign : Type 0 where
+  word : (t : String) → Sign
+  kind : (name : String) → Sign
+  range : (from to : ℕ) → Sign
+
+same-sign : Sign → Sign → Bool
+same-sign s x <= elim s x
+  (word t) (word u) => same-text t u
+  (word t) (kind u) => false
+  (word t) (range c d) => false
+  (kind t) (word u) => false
+  (kind t) (kind u) => same-text t u
+  (kind t) (range c d) => false
+  (range a b) (word u) => false
+  (range a b) (kind u) => false
+  (range a b) (range c d) => both (a ℕ.≟ c) (b ℕ.≟ d)
+
+-- Whether one token or character can match both signs.
+overlaps : Sign → Sign → Bool
+overlaps x s <= elim x s
+  (word t) s => same-sign (word t) s
+  (kind t) s => same-sign (kind t) s
+  (range a b) (word u) => false
+  (range a b) (kind u) => false
+  (range a b) (range c d) => both (a ℕ.≤? d) (c ℕ.≤? b)
+
+has {A : Type 0} (same : A → A → Bool) (x : A) : List A → Bool
+has ys <= elim ys
+  nil => false
+  (y ∷ ys) => if same x y then true else has same x ys
+
+without {A : Type 0} (same : A → A → Bool) (x : A) : List A → List A
+without ys <= elim ys
+  nil => nil
+  (y ∷ ys) => if same x y then without same x ys else (y ∷ without same x ys)
+
+-- The elements of both lists, without duplicates.
+union {A : Type 0} (same : A → A → Bool) : List A → List A → List A
+union xs ys <= elim xs
+  nil ys => ys
+  (x ∷ xs) ys => if has same x ys then union same xs ys else (x ∷ union same xs ys)
+
+each-once : List Sign → List Sign
+each-once ts <= elim ts
+  nil => nil
+  (t ∷ ts) => t ∷ without same-sign t (each-once ts)
+
+common : List Sign → List Sign → List Sign
+common xs ys <= elim xs
+  nil ys => nil
+  (x ∷ xs) ys => if has overlaps x ys then (x ∷ common xs ys) else common xs ys
+
+-- Why two rules cannot be combined, or why a rule cannot be used.
+data Clash : Type 0 where
+  both-start-with : (t : Sign) → Clash
+  unclear-whether-to-go-on-at : (t : Sign) → Clash
+  both-may-be-empty : Clash
+  goes-round-before-reading : (name : String) → Clash
+  both-start-with-what-is-not-read-yet : (one other : String) → Clash
+  may-be-empty : (name : String) → Clash
+  two-circles-called : (name : String) → Clash
+  is-a-bracket-elsewhere : (t : Sign) → Clash
+  same-number : (one other : Sign) → Clash
+  both-may-read-the-same : (one other : String) → Clash
+  is-no-character : (t : Sign) → Clash
+  is-a-character-outside-a-token : (t : Sign) → Clash
+
+-- What a rule can start with: these signs, and what the recursive rules with these names start with.
+data Start : Type 0 where
+  start : (signs : List Sign) (names : List String) → Start
+
+no-start : Start
+no-start => start nil nil
+
+or-start : Start → Start → Start
+or-start (start xs ns) (start ys ms) => start (union same-sign xs ys) (union same-text ns ms)
+
+if-start : Bool → Start → Start
+if-start b s <= elim b
+  true s => s
+  false s => no-start
+
+-- What a recursive rule has to satisfy, collected before all of the rule is known.
+data Owed : Type 0 where
+  not-starting-with : (name : String) (blame : Sign → Clash) (signs : List Sign) → Owed
+  not-going-on-at : (name : String) (signs : List Sign) → Owed
+  not-going-on-into : (name other : String) → Owed
+  not-empty : (name : String) → Owed
+
+-- For each rule: whether it can be empty, what it can start with, what it can continue with at a point where
+-- it could also end, the recursive rules it can end in, the ones it contains, and its open obligations.
+data Seen : Type 0 where
+  seen : (empty : Bool) (starts goes-on : Start) (ends circles : List String) (owed : List Owed) → Seen
+
+owed-of : Seen → List Owed
+owed-of (seen e s g n c o) => o
+
+circles-of : Seen → List String
+circles-of (seen e s g n c o) => c
+
+Judged : Type 0
+Judged => List Clash × List Owed
+
+apart-from : (Sign → Clash) → List String → List Sign → List Owed
+apart-from blame ns signs <= elim ns signs
+  blame nil signs => nil
+  blame (n ∷ ns) nil => nil
+  blame (n ∷ ns) (t ∷ ts) => not-starting-with n blame (t ∷ ts) ∷ apart-from blame ns (t ∷ ts)
+
+ending-before : List String → List Sign → List Owed
+ending-before ns signs <= elim ns signs
+  nil signs => nil
+  (n ∷ ns) nil => nil
+  (n ∷ ns) (t ∷ ts) => not-going-on-at n (t ∷ ts) ∷ ending-before ns (t ∷ ts)
+
+both-unknown : List String → List String → List Clash
+both-unknown ns ms <= elim ns ms
+  nil ms => nil
+  (n ∷ ns) nil => nil
+  (n ∷ ns) (m ∷ ms) => both-start-with-what-is-not-read-yet n m ∷ nil
+
+-- The two may not start with the same sign.
+meeting : (Sign → Clash) → Start → Start → Judged
+meeting blame (start xs ns) (start ys ms) =>
+  each blame (common xs ys) ++ both-unknown ns ms
+  , apart-from blame ns ys ++ apart-from blame ms xs
+
+ending-before-each : (circle : String) → List String → List Owed
+ending-before-each n ms <= elim ms
+  n nil => nil
+  n (m ∷ ms) => not-going-on-into n m ∷ ending-before-each n ms
+
+ending-before-circles : List String → List String → List Owed
+ending-before-circles ns ms <= elim ns
+  nil ms => nil
+  (n ∷ ns) ms => ending-before-each n ms ++ ending-before-circles ns ms
+
+following : List String → Start → List Owed
+following ends (start ys ms) => ending-before ends ys ++ ending-before-circles ends ms
+
+read-one : List Sign → Seen
+read-one ts => seen false (start ts nil) no-start nil nil nil
+
+read-none : Seen
+read-none => seen true no-start no-start nil nil nil
+
+bracketed : Sign → Seen → Seen
+bracketed from (seen e s g n c o) => seen false (start (from ∷ nil) nil) no-start nil c o
+
+in-sequence : Seen → Seen → Seen × List Clash
+in-sequence (seen e s g n c o) (seen e' s' g' n' c' o') =>
+  let here : Judged = meeting (λ t → unclear-whether-to-go-on-at t) (or-start g (if-start e s)) s' in
+  seen (both e e') (or-start s (if-start e s'))
+    (or-start g' (if-start e' (or-start g s')))
+    (union same-text n' (when e' n))
+    (union same-text c c')
+    (here.2 ++ following n s' ++ o ++ o')
+  , here.1
+
+in-choice : Seen → Seen → Seen × List Clash
+in-choice (seen e s g n c o) (seen e' s' g' n' c' o') =>
+  let here : Judged = meeting (λ t → both-start-with t) s s' in
+  seen (either e e') (or-start s s') (or-start g g') (union same-text n n') (union same-text c c')
+    (here.2 ++ o ++ o')
+  , when (both e e') (both-may-be-empty ∷ nil) ++ here.1
+
+again-and-again : Seen → Seen × List Clash
+again-and-again (seen e s g n c o) =>
+  let here : Judged = meeting (λ t → unclear-whether-to-go-on-at t) g s in
+  seen true s (or-start g s) n c (here.2 ++ following n s ++ o)
+  , when e (both-may-be-empty ∷ nil) ++ here.1
+
+at-circle : String → Seen
+at-circle n => seen false (start nil (n ∷ nil)) no-start (n ∷ nil) nil (not-empty n ∷ nil)
+
+may-end-empty : Seen → Bool
+may-end-empty (seen e s g n c o) => e
+
+starts-seen : Seen → Start
+starts-seen (seen e s g n c o) => s
+
+goes-on-seen : Seen → Start
+goes-on-seen (seen e s g n c o) => g
+
+ends-of : Seen → List String
+ends-of (seen e s g n c o) => n
+
+apart : (Sign → Clash) → List Sign → Start → Judged
+apart blame ts (start xs ns) => each blame (common ts xs) , apart-from blame ns ts
+
+judged-too : Judged → Judged → Judged
+judged-too (cs , os) (cs' , os') => cs ++ cs' , os ++ os'
+
+unclear-after : Seen → Start → Judged
+unclear-after s next =>
+  judged-too (meeting (λ t → unclear-whether-to-go-on-at t) (goes-on-seen s) next) (nil , following (ends-of s) next)
+
+-- Checks the obligations of the recursive rule with this name, now that all of it is known.
+settled (name : String) (s : Seen) : List Owed → Judged
+settled ds <= elim ds
+  nil => nil , nil
+  (not-starting-with m blame ts ∷ ds) =>
+    judged-too
+      (if same-text name m then apart blame ts (starts-seen s) else (nil , (not-starting-with m blame ts ∷ nil)))
+      (settled name s ds)
+  (not-going-on-at m ts ∷ ds) =>
+    judged-too
+      (if same-text name m
+        then judged-too (apart (λ t → unclear-whether-to-go-on-at t) ts (goes-on-seen s)) (nil , ending-before (ends-of s) ts)
+        else (nil , (not-going-on-at m ts ∷ nil)))
+      (settled name s ds)
+  (not-going-on-into m other ∷ ds) =>
+    judged-too
+      (if same-text name m then unclear-after s (if same-text name other then starts-seen s else start nil (other ∷ nil))
+        else if same-text name other then (nil , following (m ∷ nil) (starts-seen s))
+        else (nil , (not-going-on-into m other ∷ nil)))
+      (settled name s ds)
+  (not-empty m ∷ ds) =>
+    judged-too
+      (if same-text name m then (when (may-end-empty s) (may-be-empty name ∷ nil) , nil) else (nil , (not-empty m ∷ nil)))
+      (settled name s ds)
+
+owing : List Owed → Seen → Seen
+owing o (seen e s g n c nothing-yet) => seen e s g n c o
+
+started-by : Seen → List String
+started-by (seen e (start xs ns) g n c o) => ns
+
+-- The information about a recursive rule once all of it is known.
+rounded : String → Seen → Seen
+rounded n (seen e (start xs ns) (start ys ms) ends c o) =>
+  seen e (start xs ns)
+    (or-start (start ys (without same-text n ms)) (if-start (has same-text n ms) (start xs ns)))
+    (without same-text n ends)
+    (n ∷ c)
+    nil
+
+in-circle : String → Seen → Seen × List Clash
+in-circle n s =>
+  let whole : Seen = rounded n s in
+  let judged : Judged = settled n whole (owed-of s) in
+  owing judged.2 whole
+  , when (has same-text n (started-by s)) (goes-round-before-reading n ∷ nil)
+    ++ when (has same-text n (circles-of s)) (two-circles-called n ∷ nil)
+    ++ judged.1
+
+start-filled : String → Start → Start → Start
+start-filled n known (start xs ns) =>
+  if has same-text n ns then or-start known (start xs (without same-text n ns)) else start xs ns
+
+-- The information about a rule after filling the hole with this name.
+filled : String → Seen → Seen → Seen
+filled n (seen e' s' g' ends' c' o') (seen e s g ends c o) =>
+  let ends-in : Bool = has same-text n ends in
+  seen e (start-filled n s' s) (or-start (if-start ends-in g') (start-filled n s' g))
+    (union same-text (when ends-in ends') (without same-text n ends)) (union same-text (n ∷ c) c') nil
+
+in-filling : String → Seen → Seen → Seen × List Clash
+in-filling n known s =>
+  let judged : Judged = settled n known (owed-of s) in
+  owing (judged.2 ++ owed-of known) (filled n known s)
+  , when (has same-text n (circles-of s)) (two-circles-called n ∷ nil) ++ judged.1

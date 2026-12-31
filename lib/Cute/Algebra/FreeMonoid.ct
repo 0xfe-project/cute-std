@@ -1,0 +1,97 @@
+open import Builtin.Path
+open import Builtin.Equiv
+open import Builtin.HLevel
+open import Builtin.Empty
+open import Builtin.Unit
+open import Builtin.List
+open import Builtin.Sum
+open import Cute.HITs.Groupoid
+open import Cute.Raise
+open import Cute.Algebra.Monoid
+open import Cute.Algebra.Homomorphism
+
+-- What `as ≡ bs` amounts to: the same length, and equal elements at each position.
+SameList {A : Type ℓ} : List A → List A → Type ℓ
+SameList as bs <= elim as bs
+  nil nil => Raise Unit
+  nil (b ∷ bs) => Raise Empty
+  (a ∷ as) nil => Raise Empty
+  (a ∷ as) (b ∷ bs) => a ≡ b × SameList as bs
+
+isProp-SameList {A : Type ℓ} (h : isSet A) : (as bs : List A) → isProp (SameList as bs)
+isProp-SameList as bs p q <= elim as bs
+  nil nil (raise ⋆) (raise ⋆) => refl
+  nil (b ∷ bs) (raise p) q => absurd p
+  (a ∷ as) nil (raise p) q => absurd p
+  (a ∷ as) (b ∷ bs) p q => isProp-sigma (h a b) (λ _ → isProp-SameList h as bs) p q
+
+same-as-itself {A : Type ℓ} : (as : List A) → SameList as as
+same-as-itself as <= elim as
+  nil => raise ⋆
+  (a ∷ as) => (refl , same-as-itself as)
+
+same-path {A : Type ℓ} : (as bs : List A) → SameList as bs → as ≡ bs
+same-path as bs p <= elim as bs
+  nil nil p => refl
+  nil (b ∷ bs) (raise p) => absurd p
+  (a ∷ as) nil (raise p) => absurd p
+  (a ∷ as) (b ∷ bs) p => λ i → p.1 i ∷ same-path as bs p.2 i
+
+isSet-List {A : Type ℓ} (h : isSet A) : isSet (List A)
+isSet-List as =>
+  paths-agree (SameList as) (isProp-SameList h as) (same-as-itself as) (same-path as)
+
+append-assoc {A : Type ℓ} : (as bs cs : List A) → (as ++ bs) ++ cs ≡ as ++ (bs ++ cs)
+append-assoc as bs cs <= elim as
+  nil bs cs => refl
+  (a ∷ as) bs cs => ap (a ∷◌) (append-assoc as bs cs)
+
+append-nil {A : Type ℓ} : (as : List A) → as ++ nil ≡ as
+append-nil as <= elim as
+  nil => refl
+  (a ∷ as) => ap (a ∷◌) (append-nil as)
+
+-- The lists over a set, with append as the operation.
+lists (A : Type ℓ) (h : isSet A) : Monoid ℓ
+lists <= split
+  .Element => List A
+  .isSet-Element => isSet-List h
+  .◌·◌ => ◌++◌
+  .unit => nil
+  .assoc => append-assoc
+  .unit-left as => refl
+  .unit-right => append-nil
+
+product {A : Type ℓ} (M : Monoid ℓ') (f : A → Element M) : List A → Element M
+product as <= elim as
+  nil => unit M
+  (a ∷ as) => f a · product M f as
+
+product-append {A : Type ℓ} (M : Monoid ℓ') (f : A → Element M)
+  : (as bs : List A) → product M f (as ++ bs) ≡ product M f as · product M f bs
+product-append as bs <= elim as
+  nil bs => unit-left (product M f bs) ⁻¹
+  (a ∷ as) bs =>
+    ap (f a ·◌) (product-append M f as bs) ∙ assoc (f a) (product M f as) (product M f bs) ⁻¹
+
+extended {A : Type ℓ} (h : isSet A) (M : Monoid ℓ') (f : A → Element M)
+  : Homomorphism (lists A h) M
+extended <= split
+  .map => product M f
+  .preserves-unit => refl
+  .preserves-product => product-append M f
+
+only-extension {A : Type ℓ} (h : isSet A) (M : Monoid ℓ') (g : Homomorphism (lists A h) M)
+  : (as : List A) → product M (λ a → g.map [ a ]) as ≡ g.map as
+only-extension as <= elim as
+  nil => g.preserves-unit ⁻¹
+  (a ∷ as) =>
+    ap (g.map [ a ] ·◌) (only-extension h M g as) ∙ g.preserves-product [ a ] as ⁻¹
+
+-- Lists are the free monoid: a homomorphism from the lists over `A` is the same
+-- as a function on `A`.
+lists-are-free {A : Type ℓ} (h : isSet A) (M : Monoid ℓ')
+  : Homomorphism (lists A h) M ≃ (A → Element M)
+lists-are-free =>
+  isoToEquiv (λ g a → g.map [ a ]) (extended h M) (λ f → funExt (λ a → unit-right (f a)))
+    (λ g → homomorphism-path (funExt (only-extension h M g)))

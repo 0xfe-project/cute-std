@@ -1,0 +1,62 @@
+open import Builtin.Path
+open import Builtin.Nat
+open import Builtin.Int
+open import Builtin.Bool
+open import Builtin.If
+open import Builtin.Sum
+open import Builtin.List
+open import Builtin.Order
+open import Builtin.Integer renaming (◌<◌ to ◌<ᶻ◌; ◌≤◌ to ◌≤ᶻ◌)
+open import Builtin.Scalar
+open import Builtin.String
+open import Cute.Program.Language
+open import Cute.Program.Meaning
+
+-- A call of a verified method: its name in C, its contract, what it does, and its arguments.
+data Call (V : Kind → Type 0) (r : Scalar) : Type 0 where
+  calling : (ks : List Kind) (name : String) (asks : Claim Here) (gives : Term Here r → Claim Here)
+    (spared : ℕ → Bool) (may-go-on : Bool) (go : ℕ → State → Outcome)
+    (promised : Promised ks asks gives spared may-go-on go)
+    (given : Arguments V ks)
+    → Call V r
+
+data Code (V : Kind → Type 0) (r : Scalar) : Type 0 where
+  skip : Code V r
+  ◌⨟◌ : (c d : Code V r) → Code V r
+  return◌ : (a : Term V r) → Code V r
+  call◌as◌ : {t : Scalar} (m : Call V t) (c : Term V t → Code V r) → Code V r
+  ◌≔◌ : {t : Scalar} (x a : Term V t) → Code V r
+  var◌as◌ : {t : Scalar} (a : Term V t) (c : Term V t → Code V r) → Code V r
+  if◌then◌else◌end : (p : Test V) (c d : Code V r) → Code V r
+  while◌invariant◌decreases◌do◌done
+    : (p : Test V) (i : Claim V) {s : Scalar} (v : Term V s) (c : Code V r) → Code V r
+  while◌invariant◌do◌done : (p : Test V) (i : Claim V) (c : Code V r) → Code V r
+
+data Method (V : Kind → Type 0) (r : Scalar) : Type 0 where
+  requires◌ensures◌do◌ : (p : Claim V) (q : Term V r → Claim V) (c : Code V r) → Method V r
+
+right ◌⨟◌ in codes
+right requires◌ensures◌do◌ in methods
+right var◌as◌ call◌as◌ in codes
+right ◌≔◌ return◌ in assignments
+
+-- Names from `n` on are unused. A loop without a termination proof runs at most
+-- `fuel` times. After that, the result says that it is still running.
+run {r : Scalar} (fuel : ℕ) : Code Here r → ℕ → State → Outcome
+run c n s <= elim c
+  skip n s => finished s
+  (c ⨟ d) n s => continue (run fuel c n s) (run fuel d n)
+  (return a) n s => checked (defined s a) (returned (value s a) s)
+  (◌≔◌ t x a) n s => checked (defined s a) (assign s (value s a) x)
+  (var◌as◌ t a c) n s =>
+    checked (defined s a) (run fuel (c (variable n)) (suc n) (keep s n (value s a)))
+  (call◌as◌ t (calling ks name asks gives spared may-go-on go promised given) c) n s =>
+    checked (passable ks given s ∧ apart ks given)
+      (received (go fuel (Passed ks given s))
+         (λ a u → run fuel (c (variable n)) (suc n) (keep (Back ks given s u) n a)))
+  (if p then c else d end) n s =>
+    checked (testable s p) (Builtin.If.if◌then◌else◌ (test s p) (run fuel c n s) (run fuel d n s))
+  (while◌invariant◌decreases◌do◌done p i u v c) n s =>
+    loop exhausted (λ t → testable t p) (λ t → test t p) (run fuel c n) (suc (suc (magnitude (value s v)))) s
+  (while◌invariant◌do◌done p i c) n s =>
+    loop running (λ t → testable t p) (λ t → test t p) (run fuel c n) fuel s

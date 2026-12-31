@@ -1,0 +1,141 @@
+open import Builtin.Path
+open import Builtin.Nat
+open import Builtin.Bool
+open import Builtin.Empty
+open import Builtin.Sum
+open import Builtin.Integer
+open import Cute.Data.IntegerLaws
+open import Cute.Data.Multiples
+open import Cute.Reasoning.Linear.Checking
+open import Builtin.HLevel
+
+open ℕ
+
+square-of-double (a : ℕ) : (a + a) * (a + a) ≡ (a * a + a * a) + (a * a + a * a)
+square-of-double => mul-plus a a (a + a) ∙ ap (λ x → x + x) (plus-mul a a a)
+
+-- Odd numbers.
+differ : Bool → Bool → Bool
+differ c b <= elim c
+  true b => not b
+  false b => b
+
+odd : ℕ → Bool
+odd n <= elim n
+  zero => false
+  (suc n) => not (odd n)
+
+not-differ : (a b : Bool) → not (differ a b) ≡ differ (not a) b
+not-differ a b <= elim a
+  true b => notnot b
+  false b => refl
+
+odd-plus : (m n : ℕ) → odd (m + n) ≡ differ (odd m) (odd n)
+odd-plus m n <= elim m
+  zero n => refl
+  (suc m) n => ap not (odd-plus m n) ∙ not-differ (odd m) (odd n)
+
+differ-itself : (b : Bool) → differ b b ≡ false
+differ-itself b <= elim b
+  true => refl
+  false => refl
+
+odd-double (n : ℕ) : odd (n + n) ≡ false
+odd-double => odd-plus n n ∙ differ-itself (odd n)
+
+and-not : (a b : Bool) → differ b (a ∧ b) ≡ not a ∧ b
+and-not a b <= elim a b
+  true b => differ-itself b
+  false true => refl
+  false false => refl
+
+odd-times : (m n : ℕ) → odd (m * n) ≡ odd m ∧ odd n
+odd-times m n <= elim m
+  zero n => refl
+  (suc m) n =>
+    odd-plus n (m * n) ∙ ap (differ (odd n)) (odd-times m n) ∙ and-not (odd m) (odd n)
+
+and-itself : (b : Bool) → b ∧ b ≡ b
+and-itself b <= elim b
+  true => refl
+  false => refl
+
+odd-square (n : ℕ) : odd (n * n) ≡ odd n
+odd-square => odd-times n n ∙ and-itself (odd n)
+
+-- Every number is twice another number, or one more than that.
+halves : (n : ℕ) → (a : ℕ) × (n ≡ a + a ⊎ n ≡ suc (a + a))
+halves n <= elim n
+  zero => (0 , left refl)
+  (suc n) <= elim (halves n)
+    (suc n) | (a , left p) => (a , right (ap suc p))
+    (suc n) | (a , right p) => (suc a , left (ap suc (p ∙ add-suc a a ⁻¹)))
+
+half-of-even (n : ℕ) (even : odd n ≡ false) : (a : ℕ) × n ≡ a + a
+half-of-even <= elim (halves n)
+  | (a , left p) => (a , p)
+  | (a , right p) =>
+    absurd (true-is-not-false ((ap odd p ∙ ap not (odd-double a)) ⁻¹ ∙ even))
+
+pred : ℕ → ℕ
+pred n <= elim n
+  zero => zero
+  (suc n) => n
+
+leading : ℕ → Bool
+leading n <= elim n
+  zero => true
+  (suc n) => false
+
+double-injective : (a b : ℕ) → a + a ≡ b + b → a ≡ b
+double-injective a b p <= elim a b
+  zero zero p => refl
+  zero (suc b) p => absurd (true-is-not-false (ap leading p))
+  (suc a) zero p => absurd (true-is-not-false (ap leading p ⁻¹))
+  (suc a) (suc b) p =>
+    ap suc
+      (double-injective a b
+         (ap (λ x → pred (pred x)) (ap suc (add-suc a a) ⁻¹ ∙ p ∙ ap suc (add-suc b b))))
+
+-- If a square is twice another square, both are zero: halve both numbers and repeat.
+descent
+  : (k m n : ℕ) → (d : ℕ) × m + d ≡ k → m * m ≡ n * n + n * n → m ≡ 0
+descent k m n small p <= elim k m
+  zero zero n small p => refl
+  zero (suc m) n small p => absurd (true-is-not-false (ap leading small.2 ⁻¹))
+  (suc k) m n small p => m-half.2 ∙ ap (λ x → x + x) a-is-zero
+    where
+      m-half : (a : ℕ) × m ≡ a + a
+      m-half => half-of-even m (odd-square m ⁻¹ ∙ ap odd p ∙ odd-double (n * n))
+      a : ℕ
+      a => m-half.1
+      n-square : n * n ≡ a * a + a * a
+      n-square =>
+        double-injective (n * n) (a * a + a * a)
+          (p ⁻¹ ∙ ap (λ x → x * x) m-half.2 ∙ square-of-double a)
+      n-half : (b : ℕ) × n ≡ b + b
+      n-half => half-of-even n (odd-square n ⁻¹ ∙ ap odd n-square ∙ odd-double (a * a))
+      b : ℕ
+      b => n-half.1
+      a-square : a * a ≡ b * b + b * b
+      a-square =>
+        double-injective (a * a) (b * b + b * b)
+          (n-square ⁻¹ ∙ ap (λ x → x * x) n-half.2 ∙ square-of-double b)
+      smaller : (a : ℕ) → (d : ℕ) × (a + a) + d ≡ suc k → (d : ℕ) × a + d ≡ k
+      smaller a s <= elim a
+        zero s => (k , refl)
+        (suc a) (d , q) =>
+          (a + d , ap suc (add-assoc a a d ⁻¹) ∙ ap (◌ + d) (add-suc a a ⁻¹) ∙ ap pred q)
+      a-is-zero : a ≡ 0
+      a-is-zero =>
+        descent k a b (smaller a (small.1 , ap (◌ + small.1) m-half.2 ⁻¹ ∙ small.2)) a-square
+
+-- No fraction m / n has square two.
+root-two-is-irrational (m n : ℕ) (p : m * m ≡ 2 * (suc n * suc n)) : Empty
+root-two-is-irrational =>
+  true-is-not-false (ap leading (ap (λ x → x * x) m-is-zero ⁻¹ ∙ square))
+  where
+    square : m * m ≡ suc n * suc n + suc n * suc n
+    square => p ∙ ap (suc n * suc n + ◌) (add-zero (suc n * suc n))
+    m-is-zero : m ≡ 0
+    m-is-zero => descent m m (suc n) (0 , add-zero m) square

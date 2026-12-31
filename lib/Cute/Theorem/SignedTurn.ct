@@ -1,0 +1,175 @@
+open import Builtin.Path
+open import Builtin.Equiv
+open import Builtin.HLevel
+open import Cute.Univalence
+open import Cute.Connected
+open import Builtin.Bool
+open import Cute.HITs.Circle
+open import Cute.HITs.Groupoid
+open import Cute.HITs.TwoGroupoid
+open import Cute.HITs.Suspension
+open import Cute.Theorem.Hopf
+open import Cute.Theorem.Sphere
+open import Cute.Theorem.Twist
+
+-- A point with a double loop that equals its own transpose, so that twice this loop is trivial.
+data Sign-surface : Type 0 where
+  point2 : Sign-surface
+  surface2 : (i j : 𝕀) → Sign-surface [ i = 0 ↦ point2 | i = 1 ↦ point2 | j = 0 ↦ point2 | j = 1 ↦ point2 ]
+  back2 : (m i j : 𝕀)
+          → Sign-surface
+              [ m = 0 ↦ surface2 i j
+              | m = 1 ↦ surface2 j i
+              | i = 0 ↦ point2
+              | i = 1 ↦ point2
+              | j = 0 ↦ point2
+              | j = 1 ↦ point2 ]
+
+sign-square {Q : Sign-surface → Type ℓ} (h : (x : Sign-surface) → isSet (Q x)) (b : Q point2)
+  : PathP (λ i → PathP (λ j → Q (surface2 i j)) b b) (λ _ → b) (λ _ → b)
+sign-square =>
+  prop-line (λ i → PathP (λ j → Q (surface2 i j)) b b)
+    (set-line (λ _ → Q point2) (h point2) b b) (λ _ → b) (λ _ → b)
+
+sign-into-sets {Q : Sign-surface → Type ℓ} (h : (x : Sign-surface) → isSet (Q x)) (b : Q point2)
+  : (x : Sign-surface) → Q x
+sign-into-sets x <= elim x
+  point2 => b
+  (surface2 i j) => sign-square {Q} h b i j
+  (back2 m i j) =>
+    prop-line (λ m → PathP (λ i → PathP (λ j → Q (back2 m i j)) b b) (λ _ → b) (λ _ → b))
+      (set-line (λ i → PathP (λ j → Q (surface2 i j)) b b)
+         (isProp->isSet (set-line (λ _ → Q point2) (h point2) b b)) (λ _ → b) (λ _ → b))
+      (λ i j → sign-square {Q} h b i j) (λ i j → sign-square {Q} h b j i) m i j
+
+-- Its only homotopy group is the second, which has two elements.
+Sign-plane : Type 0
+Sign-plane => TwoGroupoidTrunc Sign-surface
+
+sign : (k : Sign-plane) → Path (k ≡ k) refl refl
+sign k <= two-into-sets k
+  .h k l => isTwoGroupoid-Trunc l l refl refl
+  (dot a) <= sign-into-sets a
+    .h (dot a) b => isTwoGroupoid-Trunc (dot b) (dot b) refl refl
+    (dot point2) => λ i j → dot (surface2 i j)
+
+sign-flips : (k : Sign-plane) → sign k ≡ (λ i j → sign k j i)
+sign-flips k <= two-into-sets k
+  .h k l => isProp->isSet (isTwoGroupoid-Trunc l l refl refl (sign l) (λ i j → sign l j i))
+  (dot a) <= sign-into-sets a
+    .h (dot a) b =>
+      isProp->isSet
+        (isTwoGroupoid-Trunc (dot b) (dot b) refl refl (sign (dot b)) (λ i j → sign (dot b) j i))
+    (dot point2) => λ m i j → dot (back2 m i j)
+
+braid : S1 → Rotation Sign-plane
+braid x k <= elim x
+  base k => refl
+  (loop i) k => sign k i
+
+Signed-circle : Type 0
+Signed-circle => S1 × Sign-plane
+
+-- Turning the circle once around itself goes through the sign.
+signed-turn : Rotation Signed-circle
+signed-turn (x , k) => λ i → (turn x i , braid x k i)
+
+isTwoGroupoid-S1 : isTwoGroupoid S1
+isTwoGroupoid-S1 x y p q => isProp->isSet (isGroupoid-S1 x y p q)
+
+isTwoGroupoid-Signed-circle : isTwoGroupoid Signed-circle
+isTwoGroupoid-Signed-circle x y p q r s t u i j k l =>
+  (isTwoGroupoid-S1 x.1 y.1 (λ l → (p l).1) (λ l → (q l).1) (λ k l → (r k l).1) (λ k l → (s k l).1)
+     (λ j k l → (t j k l).1) (λ j k l → (u j k l).1) i j k l
+   , isTwoGroupoid-Trunc x.2 y.2 (λ l → (p l).2) (λ l → (q l).2) (λ k l → (r k l).2) (λ k l → (s k l).2)
+     (λ j k l → (t j k l).2) (λ j k l → (u j k l).2) i j k l)
+
+isProp-isTwoGroupoid {A : Type ℓ} : isProp (isTwoGroupoid A)
+isProp-isTwoGroupoid => isProp-pi (λ x → isProp-pi (λ y → isProp-isGroupoid))
+
+isSet-over {X Y : Type ℓ} (l : X ≡ Y) (h : isGroupoid X) (u : X) (v : Y) : isSet (PathP (l ◌) u v)
+isSet-over => subst isSet (straightened l u v ⁻¹) (h u (transp (λ i → l (~ i)) 0 v))
+
+isProp-SymmetricAt {A : Type ℓ} (h : isTwoGroupoid A) (t : Rotation A) (x : A) : isProp (SymmetricAt t x)
+isProp-SymmetricAt =>
+  isSet-over (λ i → t x i ≡ t x i) (h x x) (t x) (t x) (λ i j → t (t x i) j) (λ i j → t (t x j) i)
+
+symmetric-turn : Symmetric signed-turn
+symmetric-turn (x , k) =>
+  circle-prop {λ x → (k : Sign-plane) → SymmetricAt signed-turn (x , k)}
+    (λ x → isProp-pi (λ k → isProp-SymmetricAt isTwoGroupoid-Signed-circle signed-turn (x , k)))
+    (λ k m i j →
+      (set-line (λ i → loop i ≡ loop i) (isGroupoid-S1 base base) (loop ◌) (loop ◌)
+         (λ i j → turn (loop i) j) (λ i j → turn (loop j) i) m i j
+       , sign-flips k m i j))
+    x k
+
+-- The types with a symmetric rotation. The rotation is itself a double loop at each of them.
+Turning : Type 1
+Turning => (Z : Type 0) × (t : Rotation Z) × (Symmetric t × isTwoGroupoid Z)
+
+Laws (Y : (Z : Type 0) × Rotation Z) : Type 0
+Laws => Symmetric Y.2 × isTwoGroupoid Y.1
+
+isProp-Laws (Y : (Z : Type 0) × Rotation Z) : isProp (Laws Y)
+isProp-Laws u v i =>
+  (isProp-pi (λ x → isProp-SymmetricAt u.2 Y.2 x) u.1 v.1 i , isProp-isTwoGroupoid u.2 v.2 i)
+
+double-turn : (Y : Turning) → Path (Y ≡ Y) refl refl
+double-turn (Z , (t , laws)) => λ i j →
+  let whole : Path (Path ((Z : Type 0) × Rotation Z) (Z , t) (Z , t)) refl refl =
+    λ i j → (twist t i j , carried-rotation t laws.1 i j) in
+  ((whole i j).1 , ((whole i j).2 ,
+    prop-line (λ i → PathP (λ j → Laws (whole i j)) laws laws)
+      (set-line (λ _ → Laws (Z , t)) (isProp->isSet (isProp-Laws (Z , t))) laws laws)
+      (λ _ → laws) (λ _ → laws) i j))
+
+double-map {A : Type ℓ} (r : (x : A) → Path (x ≡ x) refl refl)
+  : Path (Path (A → A) (λ x → x) (λ x → x)) refl refl
+double-map i j x => r x i j
+
+double-rotated {A : Type ℓ} (r : (x : A) → Path (x ≡ x) refl refl)
+  : Path (idEquiv A ≡ idEquiv A) refl refl
+double-rotated i j <= split
+  i j .map x => r x i j
+  i j .is-equivalence =>
+    prop-line
+      (λ i → PathP (λ j → isEquiv (λ x → r x i j)) (idEquiv A).is-equivalence (idEquiv A).is-equivalence)
+      (set-line (λ _ → isEquiv (λ (x : A) → x))
+         (isProp->isSet (isProp-isEquiv (λ (x : A) → x)))
+         (idEquiv A).is-equivalence
+         (idEquiv A).is-equivalence)
+      (λ _ → (idEquiv A).is-equivalence) (λ _ → (idEquiv A).is-equivalence) i j
+
+-- A double loop at every point gives a triple loop of types.
+double-twist {A : Type ℓ} (r : (x : A) → Path (x ≡ x) refl refl)
+  : Path (Path (A ≡ A) refl refl) refl refl
+double-twist i j k =>
+  Glue A
+    [ i = 0 ↦ A , idEquiv A
+    | i = 1 ↦ A , idEquiv A
+    | j = 0 ↦ A , idEquiv A
+    | j = 1 ↦ A , idEquiv A
+    | k = 0 ↦ A , idEquiv A
+    | k = 1 ↦ A , double-rotated r i j ]
+
+ring-over {A : Type ℓ} (l : Path (Path (A ≡ A) refl refl) refl refl) : S1 → Path (A ≡ A) refl refl
+ring-over x <= elim x
+  base => refl
+  (loop i) => l i
+
+around-over {A : Type ℓ} (l : Path (Path (A ≡ A) refl refl) refl refl) : Susp S1 → A ≡ A
+around-over a <= elim a
+  north => refl
+  south => refl
+  (merid x j) => ring-over l x j
+
+-- The family over the 3-sphere whose fibre moves along `l`.
+family-over {A : Type ℓ} (l : Path (Path (A ≡ A) refl refl) refl refl) : Susp (Susp S1) → Type ℓ
+family-over s <= elim s
+  north => A
+  south => A
+  (merid a k) => around-over l a k
+
+Bundle : Susp (Susp S1) → Type 1
+Bundle => family-over (double-twist double-turn)

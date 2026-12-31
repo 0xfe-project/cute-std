@@ -1,0 +1,160 @@
+open import Builtin.Path
+open import Builtin.Nat
+open import Builtin.Int
+open import Builtin.Integer
+open import Cute.Data.IntegerLaws
+open import Builtin.Order
+open import Builtin.Bool
+open import Builtin.Empty
+open import Builtin.Unit
+open import Builtin.Sum
+open import Builtin.If
+open import Builtin.List
+open import Builtin.Maybe
+open import Cute.Reasoning.Linear.Checking
+
+open import Cute.Reasoning.Linear.Searching
+
+open ℤ
+
+namespace Certifying where
+  open Searching
+
+  shown (fs : List Fact) : Origin → Fact
+  shown o <= elim o
+    (fact-at w) => combined (digits w fs) fs
+    (combined-from m p n q) => both-facts (times-fact m (shown fs p)) (times-fact n (shown fs q))
+    (cut d upper below) => (constant (pos 0) , upper)
+
+  against (d : ℕ) (upper : Linear) (f : Fact) : Fact
+  against => both-facts (times-fact d (sum upper (constant (pos 1)) , constant (pos 0))) f
+
+  valid (fs : List Fact) : Origin → Bool
+  valid o <= elim o
+    (fact-at w) => true
+    (combined-from m p n q) => valid fs p ∧ valid fs q
+    (cut d upper below) => valid fs below ∧ impossible (against d upper (shown fs below))
+
+  sound (env : List ℤ) (fs : List Fact) (all : All env fs)
+    : (o : Origin) → isTrue (valid fs o) → Gapped env (shown fs o)
+  sound o ok <= elim o
+    (fact-at w) ok => gap-combined env (digits w fs) fs all
+    (combined-from m p n q) ok =>
+      gap-both env (times-fact m (shown fs p)) (times-fact n (shown fs q))
+        (gap-times env (shown fs p) (sound env fs all p (and-left ok)) m)
+        (gap-times env (shown fs q) (sound env fs all q (and-right ok)) n)
+    (cut d upper below) ok =>
+      le-gap (pos 0) (mean env upper)
+        (by-refutation (pos 0 ≤? mean env upper)
+          (λ more →
+            refuted env (against d upper (shown fs below)) (and-right ok)
+              (gap-both env (times-fact d (sum upper (constant (pos 1)) , constant (pos 0))) (shown fs below)
+                (gap-times env (sum upper (constant (pos 1)) , constant (pos 0))
+                  (le-gap (mean env upper + pos 1) (pos 0) (lt-next (mean env upper) (pos 0) more)) d)
+                (sound env fs all below (and-left ok)))))
+
+  closes (fs : List Fact) : Maybe Origin → Bool
+  closes m <= elim m
+    none => false
+    (some o) => valid fs o ∧ impossible (shown fs o)
+
+  closed (env : List ℤ) (fs : List Fact) (all : All env fs) : (m : Maybe Origin) → isTrue (closes fs m) → Empty
+  closed m ok <= elim m
+    none ok => absurd ok
+    (some o) ok => refuted env (shown fs o) (and-right ok) (sound env fs all o (and-left ok))
+
+  attempt (fs : List Fact) : Maybe Origin → Maybe Origin
+  attempt m <= elim m
+    none => (refutation true fs).1
+    (some o) => some o
+
+  search : List Fact → Maybe Origin
+  search fs => attempt fs (refutation false fs).1
+
+  refutes : List Fact → Bool
+  refutes fs => closes fs (search fs)
+
+data Statement : Type 0 where
+  at-most below not-below equal different same : (a b : Linear) → Statement
+  both : (p q : Statement) → Statement
+  nothing : Statement
+
+meaning (env : List ℤ) : Statement → Type 0
+meaning p <= elim p
+  (at-most a b) => mean env a ≤ mean env b
+  (below a b) => mean env a < mean env b
+  (not-below a b) => isTrue (not (mean env a <? mean env b))
+  (equal a b) => isTrue (mean env a ≟ mean env b)
+  (different a b) => isTrue (not (mean env a ≟ mean env b))
+  (same a b) => mean env a ≡ mean env b
+  (both p q) => meaning env p × meaning env q
+  nothing => Unit
+
+known : Statement → List Fact → List Fact
+known p fs <= elim p
+  (at-most a b) fs => (a , b) ∷ fs
+  (below a b) fs => (sum a (constant (pos 1)) , b) ∷ fs
+  (not-below a b) fs => (b , a) ∷ fs
+  (equal a b) fs => (a , b) ∷ (b , a) ∷ fs
+  (different a b) fs => fs
+  (same a b) fs => (a , b) ∷ (b , a) ∷ fs
+  (both p q) fs => known p (known q fs)
+  nothing fs => fs
+
+known-true (env : List ℤ) : (p : Statement) (fs : List Fact) → meaning env p → All env fs
+  → All env (known p fs)
+known-true p fs h all <= elim p
+  (at-most a b) fs h all => (h , all)
+  (below a b) fs h all => (lt-next (mean env a) (mean env b) h , all)
+  (not-below a b) fs h all => (subst isTrue (notnot (mean env b ≤? mean env a)) h , all)
+  (equal a b) fs h all => (eq-le (mean env a) (mean env b) h , eq-ge (mean env a) (mean env b) h , all)
+  (different a b) fs h all => all
+  (same a b) fs h all => (path-le (mean env a) (mean env b) h , path-ge (mean env a) (mean env b) h , all)
+  (both p q) fs h all => known-true env p (known q fs) h.1 (known-true env q fs h.2 all)
+  nothing fs h all => all
+
+open Certifying
+
+settles (fs : List Fact) : Statement → Bool
+settles p <= elim p
+  (at-most a b) => refutes ((sum b (constant (pos 1)) , a) ∷ fs)
+  (below a b) => refutes ((b , a) ∷ fs)
+  (not-below a b) => refutes ((sum a (constant (pos 1)) , b) ∷ fs)
+  (equal a b) => refutes ((sum b (constant (pos 1)) , a) ∷ fs) ∧ refutes ((sum a (constant (pos 1)) , b) ∷ fs)
+  (different a b) => refutes ((a , b) ∷ (b , a) ∷ fs)
+  (same a b) => refutes ((sum b (constant (pos 1)) , a) ∷ fs) ∧ refutes ((sum a (constant (pos 1)) , b) ∷ fs)
+  (both p q) => settles fs p ∧ settles fs q
+  nothing => true
+
+settled-le (env : List ℤ) (fs : List Fact) (all : All env fs) (a b : Linear)
+  (ok : isTrue (refutes ((sum b (constant (pos 1)) , a) ∷ fs)))
+  : mean env a ≤ mean env b
+settled-le =>
+  by-refutation (mean env a ≤? mean env b)
+    (λ more →
+      let gs : List Fact = (sum b (constant (pos 1)) , a) ∷ fs in
+      closed env gs (lt-next (mean env b) (mean env a) more , all) (search gs) ok)
+
+settled (env : List ℤ) (fs : List Fact) (all : All env fs) : (p : Statement) → isTrue (settles fs p) → meaning env p
+settled p ok <= elim p
+  (at-most a b) ok => settled-le env fs all a b ok
+  (below a b) ok =>
+    by-refutation (mean env a <? mean env b)
+      (λ more →
+        let gs : List Fact = (b , a) ∷ fs in
+        closed env gs (subst isTrue (notnot (mean env b ≤? mean env a)) more , all) (search gs) ok)
+  (not-below a b) ok => le-not-lt (mean env a) (mean env b) (settled-le env fs all b a ok)
+  (equal a b) ok =>
+    le-eq (mean env a) (mean env b) (settled-le env fs all a b (and-left ok))
+      (settled-le env fs all b a (and-right ok))
+  (different a b) ok =>
+    differs (mean env a) (mean env b)
+      (λ e →
+        let gs : List Fact = (a , b) ∷ (b , a) ∷ fs in
+        closed env gs (eq-le (mean env a) (mean env b) e , eq-ge (mean env a) (mean env b) e , all) (search gs) ok)
+  (same a b) ok =>
+    le-path (mean env a) (mean env b) (settled-le env fs all a b (and-left ok))
+      (settled-le env fs all b a (and-right ok))
+  (both p q) ok => (settled env fs all p (and-left ok) , settled env fs all q (and-right ok))
+  nothing ok => ⋆
+

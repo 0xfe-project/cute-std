@@ -1,0 +1,117 @@
+open import Builtin.Path
+open import Builtin.Nat
+open import Builtin.HLevel
+open import Cute.HITs.Circle
+open import Cute.HITs.Groupoid
+open import Cute.HITs.Suspension
+open import Cute.HITs.Truncation
+open import Cute.Theorem.EckmannHilton
+open import Cute.Theorem.Freudenthal
+open import Cute.Algebra.Monoid
+open import Cute.Algebra.Group
+open import Cute.Algebra.Homomorphism
+open import Cute.Algebra.Loop
+
+-- A space with a chosen point.
+Pointed : Type (ℓ + 1)
+Pointed => (A : Type ℓ) × A
+
+right ◌⇒◌
+
+-- The functions that preserve the chosen point.
+◌⇒◌ (X : Pointed ℓ) (Y : Pointed ℓ') : Type (ℓ ⊔ ℓ')
+◌⇒◌ => (f : X.1 → Y.1) × f X.2 ≡ Y.2
+
+Loops (X : Pointed ℓ) : Pointed ℓ
+Loops => (X.2 ≡ X.2 , refl)
+
+-- The loops of the loops, iterated `n` times.
+loops-of (X : Pointed ℓ) : ℕ → Pointed ℓ
+loops-of n <= elim n
+  zero => X
+  (suc n) => Loops (loops-of X n)
+
+-- The homotopy group of dimension `n + 1`.
+homotopy-group (n : ℕ) (X : Pointed ℓ) : Group ℓ
+homotopy-group => fundamental-group (loops-of X n).2
+
+-- From dimension two on, the homotopy groups are commutative.
+homotopy-group-commutes (n : ℕ) (X : Pointed ℓ) : Commutative (homotopy-group (suc n) X).monoid
+homotopy-group-commutes =>
+  set-prop (λ x → isProp-pi (λ y → trunc _ _))
+    (λ p → set-prop (λ y → trunc _ _) (λ q → ap el (eckmann-hilton p q)))
+
+loops-map {X : Pointed ℓ} {Y : Pointed ℓ'} (f : X ⇒ Y) : Loops X ⇒ Loops Y
+loops-map =>
+  ((λ p → f.2 ⁻¹ ∙ ap f.1 p ∙ f.2)
+   , ap (f.2 ⁻¹ ∙ ◌) (left-unit f.2 ⁻¹) ∙ cancel f.2)
+
+ap-composite {A : Type ℓ} {B : Type ℓ'} (f : A → B) {a b c : A} (p : a ≡ b) (q : b ≡ c)
+  : ap f (p ∙ q) ≡ ap f p ∙ ap f q
+ap-composite =>
+  J {A} {b} (λ d r → ap f (p ∙ r) ≡ ap f p ∙ ap f r)
+    (ap (ap f) (right-unit p) ⁻¹ ∙ right-unit (ap f p))
+    q
+
+-- A loop, moved along `e` to its other end.
+moved {A : Type ℓ} {a b : A} (e : a ≡ b) (p : a ≡ a) : b ≡ b
+moved => e ⁻¹ ∙ p ∙ e
+
+moved-refl {A : Type ℓ} {a : A} (p : a ≡ a) : moved refl p ≡ p
+moved-refl => left-unit (p ∙ refl) ⁻¹ ∙ right-unit p ⁻¹
+
+moved-composite {A : Type ℓ} {a b : A} (e : a ≡ b) (p q : a ≡ a)
+  : moved e (p ∙ q) ≡ moved e p ∙ moved e q
+moved-composite =>
+  J {A} {a} (λ c d → moved d (p ∙ q) ≡ moved d p ∙ moved d q)
+    (moved-refl (p ∙ q) ∙ λ i → moved-refl p (~ i) ∙ moved-refl q (~ i))
+    e
+
+loops-map-composite {X : Pointed ℓ} {Y : Pointed ℓ'} (f : X ⇒ Y) (p q : X.2 ≡ X.2)
+  : (loops-map f).1 (p ∙ q) ≡ (loops-map f).1 p ∙ (loops-map f).1 q
+loops-map-composite => ap (moved f.2) (ap-composite f.1 p q) ∙ moved-composite f.2 (ap f.1 p) (ap f.1 q)
+
+loops-of-map {X : Pointed ℓ} {Y : Pointed ℓ'} (f : X ⇒ Y)
+  : (n : ℕ) → loops-of X n ⇒ loops-of Y n
+loops-of-map n <= elim n
+  zero => f
+  (suc n) => loops-map (loops-of-map f n)
+
+-- The homomorphism that a function induces on homotopy groups.
+homotopy-map {X : Pointed ℓ} {Y : Pointed ℓ'} (n : ℕ) (f : X ⇒ Y)
+  : Homomorphism (homotopy-group n X).monoid (homotopy-group n Y).monoid
+homotopy-map =>
+  group-homomorphism {homotopy-group n X} {homotopy-group n Y}
+    (set-map (loops-map (loops-of-map f n)).1)
+    (set-prop (λ x → isProp-pi (λ y → trunc _ _))
+       (λ p → set-prop (λ y → trunc _ _)
+          (λ q → ap el (loops-map-composite (loops-of-map f n) p q))))
+
+-- Taking loops first or last gives the same result.
+loops-first (X : Pointed ℓ) : (n : ℕ) → loops-of (Loops X) n ≡ Loops (loops-of X n)
+loops-first n <= elim n
+  zero => refl
+  (suc n) => ap Loops (loops-first X n)
+
+Suspended (X : Pointed ℓ) : Pointed ℓ
+Suspended => (Susp X.1 , north)
+
+-- Each point gives a loop of the suspension.
+raise (X : Pointed ℓ) : X ⇒ Loops (Suspended X)
+raise => (loop-over X.2 , undone X.2)
+
+-- The suspension homomorphism, which raises the dimension by one.
+suspend (X : Pointed ℓ) (n : ℕ)
+  : Homomorphism (homotopy-group n X).monoid (homotopy-group (suc n) (Suspended X)).monoid
+suspend =>
+  subst
+    (λ (Y : Pointed ℓ) →
+       Homomorphism (homotopy-group n X).monoid (fundamental-group {Y.1} Y.2).monoid)
+    (loops-first (Suspended X) n) (homotopy-map n (raise X))
+
+-- The suspension homomorphism from the third homotopy group of the 2-sphere to
+-- the fourth homotopy group of the 3-sphere.
+third-to-fourth
+  : let S² : Pointed 0 = Suspended (S1 , base) in
+    Homomorphism (homotopy-group 2 S²).monoid (homotopy-group 3 (Suspended S²)).monoid
+third-to-fourth => suspend (Suspended (S1 , base)) 2

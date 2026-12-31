@@ -1,0 +1,96 @@
+open import Builtin.Path
+open import Builtin.Equiv
+open import Builtin.HLevel
+open import Cute.Truncated
+open import Cute.Connected
+open import Builtin.Nat
+open import Builtin.Int
+open import Builtin.Sum
+open import Builtin.Empty
+open import Cute.HITs.Circle
+open import Cute.HITs.Suspension
+open import Cute.HITs.Truncation
+open import Cute.Theorem.EckmannHilton
+open import Cute.Theorem.Twist
+open import Cute.Theorem.Sign
+open import Cute.Theorem.FourthGroup
+open import Cute.Theorem.FourthOrder
+open import Cute.Theorem.Cyclic
+open import Cute.Theorem.Reversal
+
+merely {A : Type ℓ} : Truncation 1 A → Trunc A
+merely => truncation-elim 0 {λ _ → Trunc A} (λ _ → level-prop squash) inc
+
+idle : Fourth
+idle => refl
+
+one-more {A : Type ℓ} {a : A} (g x : a ≡ a) (p : g ≡ g ⁻¹) : x ≡ refl ⊎ x ≡ g → x ∙ g ≡ refl ⊎ x ∙ g ≡ g
+one-more s <= elim s
+  (left q) => right (ap (◌∙ g) q ∙ left-unit g ⁻¹)
+  (right q) => left (ap (◌∙ g) (q ∙ p) ∙ cancel g)
+
+powers-of-involution {A : Type ℓ} {a : A} (g : a ≡ a) (p : g ≡ g ⁻¹)
+  : (n : ℕ) → times g n ≡ refl ⊎ times g n ≡ g
+powers-of-involution n <= elim n
+  zero => left refl
+  (suc n) => one-more g (times g n) p (powers-of-involution g p n)
+
+inverse-of-either {A : Type ℓ} {a : A} (g x : a ≡ a) (p : g ≡ g ⁻¹) : x ≡ refl ⊎ x ≡ g → x ⁻¹ ≡ refl ⊎ x ⁻¹ ≡ g
+inverse-of-either s <= elim s
+  (left q) => left (ap ◌⁻¹ q)
+  (right q) => right (ap ◌⁻¹ q ∙ p ⁻¹)
+
+integer-powers {A : Type ℓ} {a : A} (g : a ≡ a) (p : g ≡ g ⁻¹) : (n : ℤ) → power g n ≡ refl ⊎ power g n ≡ g
+integer-powers n <= elim n
+  (pos n) => powers-of-involution g p n
+  (negsuc n) => inverse-of-either g (times g (suc n)) p (powers-of-involution g p (suc n))
+
+mirror-double (q : Double (north {S1})) : Double (north {S1})
+mirror-double i j => mirror (q i j)
+
+ascend-double (q : Double (north {S1})) : Double (refl {S³} {north})
+ascend-double i j => ascend (q i j)
+
+-- `mirrored` fixes an exchange that is not trivial, so it fixes the generator.
+mirror-fixes (free : TorsionFree (refl {Path S² north north} {refl})) (g : Third)
+  : (n : ℤ) → self-exchange second ≡ power g n → Trunc (mirrored g ≡ g)
+mirror-fixes n p <= elim n
+  (pos zero) p =>
+    absurd (fourth-is-not-trivial (ap el (ascending-exchange ⁻¹ ∙ ap ascending p)))
+  (pos (suc n)) p =>
+    fixes-generator free mirrored (ap-times mirror-double) g n
+      (inc (ap mirrored (p ⁻¹) ∙ mirrored-exchange ∙ p))
+  (negsuc n) p =>
+    fixes-generator free mirrored (ap-times mirror-double) g n
+      (inc (ap (λ x → mirrored x ⁻¹) (p ⁻¹) ∙ ap ◌⁻¹ mirrored-exchange ∙ ap ◌⁻¹ p))
+
+Either (w : Fourth) : Type 0
+Either => w ≡ idle ⊎ w ≡ fourth
+
+-- Every loop of dimension four in the 3-sphere is trivial or equal to `fourth`.
+either (free : TorsionFree (refl {Path S² north north} {refl})) (gen : Generated (refl {Path S² north north} {refl}))
+  (w : Fourth)
+  : Trunc (Either w)
+either =>
+  given gen (λ (g , all) →
+    given (all (self-exchange second)) (λ (n , p) →
+      given (mirror-fixes free g n p) (λ fixed →
+        let two : ascending g ≡ ascending g ⁻¹ = ap ascending (fixed ⁻¹) ∙ ascending-mirrored g in
+        let split-up : (v : Fourth) → Trunc (v ≡ idle ⊎ v ≡ ascending g) =
+          λ v →
+            given (merely (ascending-onto v).1) (λ (x , q) →
+              with-it (all x) (λ (m , r) →
+                moved-sum (q ⁻¹ ∙ ap ascending r ∙ ap-power ascend-double g m)
+                  (integer-powers (ascending g) two m))) in
+        given (split-up fourth) (λ s → with-it (split-up w) (λ t → chosen s t)))))
+  where
+    moved-sum : {v u g : Fourth} → v ≡ u → u ≡ idle ⊎ u ≡ g → v ≡ idle ⊎ v ≡ g
+    moved-sum e s <= elim s
+      e (left q) => left (e ∙ q)
+      e (right q) => right (e ∙ q)
+    chosen : {g : Fourth} → fourth ≡ idle ⊎ fourth ≡ g → w ≡ idle ⊎ w ≡ g → Either w
+    chosen s t <= elim s
+      (left p) t => absurd (fourth-is-not-trivial (ap el p))
+      (right p) t <= elim t
+        (right p) (left q) => left q
+        (right p) (right q) => right (q ∙ p ⁻¹)

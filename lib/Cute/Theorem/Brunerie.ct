@@ -1,0 +1,109 @@
+open import Builtin.Path
+open import Builtin.Equiv
+open import Builtin.Int
+open import Builtin.HLevel
+open import Builtin.Discrete
+open import Cute.HITs.Circle
+open import Cute.HITs.Suspension
+open import Cute.HITs.Truncation
+open import Cute.HITs.Groupoid
+open import Cute.HITs.TwoGroupoid
+open import Cute.Theorem.Hopf
+
+-- The Brunerie number, as Ljungström and Mörtberg simplified it:
+-- https://github.com/agda/cubical, Homotopy/Group/Pi4S3/BrunerieExperiments
+
+data S2 : Type 0 where
+  pole : S2
+  surf : (i j : 𝕀) → S2 [ i = 0 ↦ pole | i = 1 ↦ pole | j = 0 ↦ pole | j = 1 ↦ pole ]
+
+sphere-into-sets {Q : S2 → Type ℓ} (h : (x : S2) → isSet (Q x)) (b : Q pole) : (x : S2) → Q x
+sphere-into-sets x <= elim x
+  pole => b
+  (surf i j) =>
+    prop-line (λ m → PathP (λ n → Q (surf m n)) b b)
+      (set-line (λ _ → Q pole) (h pole) b b)
+      (λ _ → b)
+      (λ _ → b)
+      i j
+
+K2 : Type 0
+K2 => TwoGroupoidTrunc S2
+
+-- Each point of the sphere acts on the truncation by translation.
+moved : (x : K2) → Path (x ≡ x) refl refl
+moved x <= two-into-sets x
+  .h x y => isTwoGroupoid-Trunc y y refl refl
+  (dot a) <= sphere-into-sets a
+    .h (dot a) b => isTwoGroupoid-Trunc (dot b) (dot b) refl refl
+    (dot pole) => λ i j → dot (surf i j)
+
+translate : S2 → K2 → K2
+translate y x <= elim y
+  pole x => x
+  (surf i j) x => moved x i j
+
+translate-is-equivalence : (a : S2) → isEquiv (translate a)
+translate-is-equivalence a <= sphere-into-sets a
+  .h a b => isProp->isSet (isProp-isEquiv (translate b))
+  pole => (idEquiv K2).is-equivalence
+
+Code : Susp S2 → Type 0
+Code s <= elim s
+  north => K2
+  south => K2
+  (merid a i) => ua (equivalence (translate a) (translate-is-equivalence a)) i
+
+down-one : (north {S2} ≡ north) → K2
+down-one p => transp (λ i → Code (p i)) 0 (dot pole)
+
+-- The Hopf fibration, over the sphere with a single two-dimensional cell.
+Hopf2 : S2 → Type 0
+Hopf2 x <= elim x
+  pole => S1
+  (surf i j) =>
+    Glue S1
+      [ i = 0 ↦ S1 , idEquiv S1
+      | i = 1 ↦ S1 , idEquiv S1
+      | j = 0 ↦ S1 , idEquiv S1
+      | j = 1 ↦ S1 , equivalence (times (loop i)) (times-is-equivalence (loop i)) ]
+
+Fibres2 : K2 → GroupoidType 0
+Fibres2 =>
+  into-two isTwoGroupoid-GroupoidType
+    (λ x → (GroupoidTrunc (Hopf2 x) , isGroupoid-GroupoidTrunc))
+
+down-two : (dot pole ≡ dot pole) → GroupoidTrunc S1
+down-two p => transp (λ i → (Fibres2 (p i)).1) 0 (point base)
+
+Fibres1 : GroupoidTrunc S1 → SetType 0
+Fibres1 => into-groupoid isGroupoid-SetType (λ x → (SetTrunc (helix x) , trunc))
+
+down-three : (point base ≡ point base) → SetTrunc ℤ
+down-three p => transp (λ i → (Fibres1 (p i)).1) 0 (el 0)
+
+around : S1 → pole ≡ pole
+around x <= elim x
+  base => refl
+  (loop j) => λ i → surf i j
+
+circles : S1 → S1 → S2
+circles x y <= elim x
+  base y => pole
+  (loop i) y => around y i
+
+over (a : S2) : north {S2} ≡ north
+over => (merid a ◌) ∙ (merid pole ◌) ⁻¹
+
+twice-over : S1 → S1 → north {S2} ≡ north
+twice-over x y => over (circles x y) ∙ over (circles x y)
+
+fallen : Path (dot pole ≡ dot pole) refl refl
+fallen i j => down-one (twice-over (loop i) (loop j))
+
+brunerie : ℤ
+brunerie => set-rec isSet-Int (◌) (down-three (λ i → down-two (fallen i)))
+
+-- This is not a proof by reasoning: the number is computed.
+brunerie-is-minus-two : brunerie ≡ -2
+brunerie-is-minus-two => refl

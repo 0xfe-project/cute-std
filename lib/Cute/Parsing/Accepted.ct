@@ -1,0 +1,653 @@
+open import Builtin.Path
+open import Builtin.Nat
+open import Builtin.Bool
+open import Builtin.Empty
+open import Builtin.Unit
+open import Builtin.If
+open import Builtin.Integer
+open import Builtin.List
+open import Builtin.Order
+open import Builtin.String
+open import Cute.Data.StringLaws
+open import Builtin.Sum
+open import Cute.Parsing.Signs
+open import Cute.Parsing.Characters
+open import Cute.Parsing.Reading
+open import Cute.Parsing.Rule
+open import Cute.Parsing.Parser
+open import Cute.Parsing.Described
+open import Cute.Parsing.Checked
+open import Cute.Parsing.Around
+open import Cute.Parsing.Unambiguous
+open import Cute.Parsing.Shown
+open import Cute.Parsing.Readers
+
+mistakes-beginning {whole : List Token} (d : ℕ) : (s : State whole) → mistakes-at (beginning-at d s) ≡ mistakes-at s
+mistakes-beginning (state m q es xs l d' kept counted) => refl
+
+ahead-beginning {whole : List Token} (d : ℕ) : (s : State whole) → ahead-in (beginning-at d s) ≡ ahead-in s
+ahead-beginning (state m q es xs l d' kept counted) => refl
+
+sought-beginning {whole : List Token} (d : ℕ) : (s : State whole) → sought-in (beginning-at d s) ≡ sought-in s
+sought-beginning (state m q es xs l d' kept counted) => refl
+
+ending-value {A : Type 0} {whole : List Token} (d : ℕ) : (o : Outcome A whole) → value-of (ending-at d o) ≡ value-of o
+ending-value (gives x s) => refl
+
+ending-state {A : Type 0} {whole : List Token} (d : ℕ) : (o : Outcome A whole) → state-of (ending-at d o) ≡ beginning-at d (state-of o)
+ending-state (gives x s) => refl
+
+begins-unless-sought {whole : List Token} : (s : State whole) → sought-in s ≡ false → isTrue (may-begin s)
+begins-unless-sought s p <= elim s
+  (state m true es xs l d kept counted) p => absurd (true-is-not-false p)
+  (state m false es xs l d kept counted) p => ⋆
+
+reads-beginning (M : Token → Type 0) (good : ℕ → Type 0) (W : Around) {A : Type 0} {r : Reader A} {L : Language A} {s : Seen}
+  (h : Reads-at M good W r L s)
+  : Reads-at M good W (beginning r) L s
+reads-beginning <= split
+  .keeps whole stop st => keeps-it whole stop st
+  .sound whole stop st so m ro =>
+    from-sound whole stop st
+      (h.sound whole stop (anew whole st) (sought-beginning (remaining st) st ∙ so) (subst (Every M) (ahead-beginning (remaining st) st ⁻¹) m)
+        (subst (λ ts → good (length ts)) (ahead-beginning (remaining st) st ⁻¹) ro))
+  .complete whole stop st so m ro us rest x p a w t =>
+    read-too whole stop st rest x
+      (h.complete whole stop (anew whole st) (sought-beginning (remaining st) st ∙ so) (subst (Every M) (ahead-beginning (remaining st) st ⁻¹) m)
+        (subst (λ ts → good (length ts)) (ahead-beginning (remaining st) st ⁻¹) ro) us rest x (ahead-beginning (remaining st) st ∙ p) a w t)
+  where
+    anew : (whole : List Token) → State whole → State whole
+    anew whole st => beginning-at (remaining st) st
+    mistakes-too : (whole : List Token) (stop : List Group) (st : State whole)
+      → mistakes-at (state-of (beginning r whole stop st)) ≡ mistakes-at (state-of (r whole stop (anew whole st)))
+    mistakes-too whole stop st =>
+      ap mistakes-at (ending-state (since st) (r whole stop (anew whole st))) ∙ mistakes-beginning (since st) (state-of (r whole stop (anew whole st)))
+    keeps-it : (whole : List Token) (stop : List Group) (st : State whole) → No-fewer st (state-of (beginning r whole stop st))
+    keeps-it whole stop st =>
+      subst (λ m → isTrue (length (mistakes-at st) ℕ.≤? length m)) (mistakes-too whole stop st ⁻¹)
+        (subst (λ m → isTrue (length m ℕ.≤? length (mistakes-at (state-of (r whole stop (anew whole st)))))) (mistakes-beginning (remaining st) st)
+          (h.keeps whole stop (anew whole st)))
+    read-too : (whole : List Token) (stop : List Group) (st : State whole) (rest : List Token) (x : A)
+      → Read-as x rest (anew whole st) (r whole stop (anew whole st)) → Read-as x rest st (beginning r whole stop st)
+    read-too whole stop st rest x g =>
+      let o : Outcome A whole = r whole stop (anew whole st) in
+      ending-value (since st) o ∙ g.1 , ap ahead-in (ending-state (since st) o) ∙ ahead-beginning (since st) (state-of o) ∙ g.2.1
+        , ap sought-in (ending-state (since st) o) ∙ sought-beginning (since st) (state-of o) ∙ g.2.2.1
+        , mistakes-too whole stop st ∙ g.2.2.2 ∙ mistakes-beginning (remaining st) st
+    from-sound : (whole : List Token) (stop : List Group) (st : State whole)
+      → Read-well L (anew whole st) (r whole stop (anew whole st)) ⊎ One-more (anew whole st) (state-of (r whole stop (anew whole st)))
+      → Read-well L st (beginning r whole stop st) ⊎ One-more st (state-of (beginning r whole stop st))
+    from-sound whole stop st o <= elim o
+      whole stop st (left (us , rest , x , p , a , g)) =>
+        left (us , rest , x , ahead-beginning (remaining st) st ⁻¹ ∙ p , a , read-too whole stop st rest x g)
+      whole stop st (right more) =>
+        right
+          (subst (λ m → isTrue (suc (length (mistakes-at st)) ℕ.≤? length m)) (mistakes-too whole stop st ⁻¹)
+            (subst (λ m → isTrue (suc (length m) ℕ.≤? length (mistakes-at (state-of (r whole stop (anew whole st))))))
+              (mistakes-beginning (remaining st) st) more))
+
+reads-further-on (M : Token → Type 0) (good : ℕ → Type 0) (W : Around) {A : Type 0} (starts : List Sign) {r : Reader A} {L : Language A}
+  {s : Seen} (h : Reads-at M good W r L s)
+  : Reads-at M good W (further-on starts r) L s
+reads-further-on <= split
+  .keeps whole stop st =>
+    by-cases (λ o → No-fewer st (state-of o)) (may-begin st) (λ b → (reads-beginning M good W h).keeps whole stop st)
+      (λ b → no-fewer-same st (lacking starts st) (lacking-keeps starts st))
+  .sound whole stop st so m ro =>
+    subst (λ o → Read-well L st o ⊎ One-more st (state-of o)) (if-true (may-begin st) (begins-unless-sought st so) ⁻¹)
+      ((reads-beginning M good W h).sound whole stop st so m ro)
+  .complete whole stop st so m ro us rest x p a w t =>
+    subst (λ o → Read-as x rest st o) (if-true (may-begin st) (begins-unless-sought st so) ⁻¹)
+      ((reads-beginning M good W h).complete whole stop st so m ro us rest x p a w t)
+
+-- For every number of tokens there is an unfolding that is correct for it.
+reads-enough (M : Token → Type 0) (good : ℕ → Type 0) (W : Around) {A : Type 0} (r : ℕ → Reader A) {L : Language A} {s : Seen}
+  (h : (n : ℕ) → Reads-at M (λ k → isTrue (suc k ℕ.≤? n) × good k) W (r n) L s)
+  : Reads-at M good W (λ whole stop st → r (suc (remaining st)) whole stop st) L s
+reads-enough <= split
+  .keeps whole stop st => (h (suc (remaining st))).keeps whole stop st
+  .sound whole stop st so m ro => (h (suc (remaining st))).sound whole stop st so m (enough whole st , ro)
+  .complete whole stop st so m ro us rest x p a w t =>
+    (h (suc (remaining st))).complete whole stop st so m (enough whole st , ro) us rest x p a w t
+  where
+    enough : (whole : List Token) (st : State whole) → isTrue (suc (length (ahead-in st)) ℕ.≤? suc (remaining st))
+    enough whole st => subst (λ n → isTrue (length (ahead-in st) ℕ.≤? n)) (counted-ahead st) (leNat-refl (length (ahead-in st)))
+
+reads-less-often (M : Token → Type 0) (good good' : ℕ → Type 0) (W : Around) {A : Type 0} {r : Reader A} {L : Language A} {s : Seen}
+  (f : (n : ℕ) → good' n → good n) (h : Reads-at M good W r L s)
+  : Reads-at M good' W r L s
+reads-less-often <= split
+  .keeps => h.keeps
+  .sound whole stop st so m ro => h.sound whole stop st so m (f _ ro)
+  .complete whole stop st so m ro => h.complete whole stop st so m (f _ ro)
+
+-- The same reader, with a different description of what surrounds it.
+reads-seen (M : Token → Type 0) {good : ℕ → Type 0} (W W' : Around) {A : Type 0} {r : Reader A} {L : Language A} (s s' : Seen)
+  (starts : (n : ℕ) → Starting W (starts-seen s) n → Starting W' (starts-seen s') n) (goes : (n : ℕ) → Going-on W s n → Going-on W' s' n)
+  (h : Reads-at M good W r L s)
+  : Reads-at M good W' r L s'
+reads-seen <= split
+  .keeps => h.keeps
+  .sound => h.sound
+  .complete whole stop st so m ro us rest x p a w t => h.complete whole stop st so m ro us rest x p a w (end-too us rest t)
+  where
+    end-too : (us rest : List Token) → At-its-end W' s' us rest → At-its-end W s us rest
+    end-too us rest t <= elim rest us
+      us nil t => ⋆
+      nil (v ∷ rest) t => λ q → t (starts _ q)
+      (u ∷ us) (v ∷ rest) t => λ q → t (goes _ q)
+
+-- Where a rule may be read inside itself: where all it starts with may be, as long as `enough` holds.
+Itself (room : String → ℕ → Type 0) (name : String) (whole : Seen) (enough : ℕ → Type 0) (n : ℕ) : Type 0
+Itself => enough n × room name n × ((m : String) → Member m (started-by whole) → room m n)
+
+room-inside (room : String → ℕ → Type 0) (name : String) (whole : Seen) (enough : ℕ → Type 0) : String → ℕ → Type 0
+room-inside m n => choose (same-text name m) (Itself room name whole enough n) (room m n)
+
+outside-room (room : String → ℕ → Type 0) (name : String) (whole : Seen) (enough : ℕ → Type 0) (m : String) (n : ℕ)
+  (r : room-inside room name whole enough m n)
+  : room m n
+outside-room <= elim (same-text name m) in q
+  | true => subst (λ m → room m n) (string-≟-path name m (subst isTrue (q ⁻¹) ⋆)) r.2.1
+  | false => r
+
+itself (room : String → ℕ → Type 0) (name : String) (whole : Seen) (enough : ℕ → Type 0) (n : ℕ)
+  (r : room-inside room name whole enough name n)
+  : Itself room name whole enough n
+itself <= elim (same-text name name) in q
+  | true => r
+  | false => absurd (subst isTrue q (string-≟-refl name))
+
+-- Where a whole recursive rule may be read, its body may be read.
+room-for-inside (room : String → ℕ → Type 0) (name : String) (s : Seen) (enough enough' : ℕ → Type 0)
+  (down : (n k : ℕ) → enough' n → isTrue (suc k ℕ.≤? n) → enough k) (not-first : ¬ isTrue (has same-text name (started-by s))) (n : ℕ)
+  (e : enough' n) (ro : Room room (rounded name s) n)
+  : Room (room-inside room name (rounded name s) enough) s n
+room-for-inside => (λ m l → at-start m l) , λ m k p → below m k p
+  where
+    at-start : (m : String) → Member m (started-by s) → room-inside room name (rounded name s) enough m n
+    at-start m l <= elim (same-text name m) in q
+      m l | true => absurd (not-first (named-member name (started-by s) q l))
+      m l | false => ro.1 m (subst (λ ns → Member m ns) (rounded-started name s ⁻¹) l)
+    below : (m : String) (k : ℕ) → isTrue (suc k ℕ.≤? n) → room-inside room name (rounded name s) enough m k
+    below m k p <= elim (same-text name m)
+      m k p | true => down n k e p , ro.2 name k p , λ m l → ro.2 m k p
+      m k p | false => ro.2 m k p
+
+-- Inside its own hole, a recursive rule is represented by its name.
+starts-in-hole (W : Around) (name : String) (s : Seen) {n : ℕ} (a : Starting W (starts-seen s) n)
+  : Starting (inside-circle W name s) (starts-seen (at-circle name)) n
+starts-in-hole => right (name , left refl , here)
+  where
+    here : (inside-circle W name s).starts name n
+    here <= elim (same-text name name) in q
+      | true => a
+      | false => absurd (subst isTrue q (string-≟-refl name))
+
+goes-in-hole (W : Around) (name : String) (s : Seen) {n : ℕ} (a : Going-on W s n) : Going-on (inside-circle W name s) (at-circle name) n
+goes-in-hole => right (name , left refl , here)
+  where
+    here : (inside-circle W name s).goes-on name n
+    here <= elim (same-text name name) in q
+      | true => a
+      | false => absurd (subst isTrue q (string-≟-refl name))
+
+-- If the body reads what its hole describes, one unfolding reads what the whole rule describes.
+reads-turned (M : Token → Type 0) (room : String → ℕ → Type 0) (W : Around) {A : Type 0} (name : String) (s : Seen)
+  (enough enough' : ℕ → Type 0) (down : (n k : ℕ) → enough' n → isTrue (suc k ℕ.≤? n) → enough k)
+  (not-first : ¬ isTrue (has same-text name (started-by s))) {r : Reader A} {L L' : Language A} (onto : Included L L')
+  (back : Included L' L) (h : Reads M (room-inside room name (rounded name s) enough) (inside-circle W name (rounded name s)) r L s)
+  : Reads-at M (λ n → enough' n × Room room (rounded name s) n) W r L' (rounded name s)
+reads-turned =>
+  reads-the-same M _ W onto back
+    (reads-less-often M _ (λ n → enough' n × Room room (rounded name s) n) W (λ n e → room-for-inside room name s enough enough' down not-first n e.1 e.2)
+      (reads-seen M (inside-circle W name (rounded name s)) W s (rounded name s) (λ n → rounded-starts W name s not-first)
+        (λ n → rounded-goes W name s) h))
+
+-- The whole recursive rule, read in its own hole.
+reads-itself (M : Token → Type 0) (room : String → ℕ → Type 0) (W : Around) {A : Type 0} (name : String) (s : Seen)
+  (enough : ℕ → Type 0) {r : Reader A} {L : Language A} (h : Reads-at M (λ n → enough n × Room room s n) W r L s)
+  : Reads M (room-inside room name s enough) (inside-circle W name s) r L (at-circle name)
+reads-itself =>
+  reads-less-often M (λ n → enough n × Room room s n) (Room (room-inside room name s enough) (at-circle name)) (inside-circle W name s)
+    (λ n ro →
+      let i : Itself room name s enough n = itself room name s enough n (ro.1 name (left refl)) in
+      i.1 , i.2.2 , λ m k p → outside-room room name s enough m k (ro.2 m k p))
+    (reads-seen M W (inside-circle W name s) s (at-circle name) (λ n → starts-in-hole W name s) (λ n → goes-in-hole W name s) h)
+
+-- An outer recursive rule, read inside another one.
+reads-another (M : Token → Type 0) (room : String → ℕ → Type 0) (W : Around) {A : Type 0} (name other : String) (differ : other ≢ name)
+  (s : Seen) (enough : ℕ → Type 0) {r : Reader A} {L : Language A} (h : Reads M room W r L (at-circle other))
+  : Reads M (room-inside room name s enough) (inside-circle W name s) r L (at-circle other)
+reads-another =>
+  reads-less-often M (Room room (at-circle other)) (Room (room-inside room name s enough) (at-circle other)) (inside-circle W name s)
+    (λ n ro → (λ m l → outside-room room name s enough m n (ro.1 m l)) , λ m k p → outside-room room name s enough m k (ro.2 m k p))
+    (reads-seen M W (inside-circle W name s) (at-circle other) (at-circle other) (λ n → starts-too n) (λ n → goes-too n) h)
+  where
+    not-it : (m : String) → Member m [ other ] → isTrue (not (same-text name m))
+    not-it m l <= elim l (decide (same-text name m))
+      m (right e) | q => absurd e
+      m (left p) | left q => absurd (differ (p ⁻¹ ∙ string-≟-path name m q ⁻¹))
+      m (left p) | right q => q
+    inside-too : {here there : Type 0} (m : String) → Member m [ other ] → there → choose (same-text name m) here there
+    inside-too m l a => subst (λ T → T) (choose-other (not-it m l) ⁻¹) a
+    starts-too : (n : ℕ) → Starting W (starts-seen (at-circle other)) n → Starting (inside-circle W name s) (starts-seen (at-circle other)) n
+    starts-too n a <= elim a
+      n (left a) => left a
+      n (right (m , l , a)) => right (m , l , inside-too m l a)
+    goes-too : (n : ℕ) → Going-on W (at-circle other) n → Going-on (inside-circle W name s) (at-circle other) n
+    goes-too n a <= elim a
+      n (left (left a)) => left (left a)
+      n (left (right (m , l , a))) => absurd l
+      n (right (m , l , a)) => right (m , l , inside-too m l a)
+
+reads-turns (M : Token → Type 0) (room : String → ℕ → Type 0) (W : Around) (known : String → Type 0)
+  (says : (m : String) (n : ℕ) → room m n → known m) {A : Type 0} (name : String) (s : Seen)
+  (not-first : ¬ isTrue (has same-text name (started-by s))) {L L' : Language A} (onto : Included L L') (back : Included L' L)
+  (turn : Side A → Side A) (first : Side A) (shows : Shown W known first L' (rounded name s))
+  (step : (now : Type 0) (enough : ℕ → Type 0) → ((n : ℕ) → Itself room name (rounded name s) enough n → now) → (a : Side A)
+    → Hole-shown (inside-circle W name (rounded name s)) (in-place-of known name now) name a L'
+    → Reads M (room-inside room name (rounded name s) enough) (inside-circle W name (rounded name s)) (reads-of a) L' (at-circle name)
+    → Reads M (room-inside room name (rounded name s) enough) (inside-circle W name (rounded name s)) (reads-of (turn a)) L s)
+  (n : ℕ)
+  : Reads-at M (Room room (rounded name s)) W (reads-of (turn (turns-ahead turn first n))) L' (rounded name s)
+reads-turns =>
+  reads-less-often M (λ k → Unit × Room room whole k) (Room room whole) W (λ k ro → ⋆ , ro) (turned-freely (turns-ahead turn first n) (ahead n).1 (ahead n).2)
+  where
+    whole : Seen
+    whole => rounded name s
+    Fewer : ℕ → ℕ → Type 0
+    Fewer n k => isTrue (suc k ℕ.≤? n)
+    Always : ℕ → Type 0
+    Always k => Unit
+    in-the-hole : (enough : ℕ → Type 0) {r : Reader A} → Reads-at M (λ k → enough k × Room room whole k) W r L' whole
+      → Reads M (room-inside room name whole enough) (inside-circle W name whole) r L' (at-circle name)
+    in-the-hole enough h => reads-itself M room W name whole enough h
+    known-then : (enough : ℕ → Type 0) (n : ℕ) → Itself room name whole enough n → Known known whole
+    known-then enough n i m l => says m n (i.2.2 m l)
+    hole-of-first : Hole-shown (inside-circle W name whole) (in-place-of known name (Known known whole)) name first L'
+    hole-of-first => as-hole W known name whole shows
+    fewer-down : (n m k : ℕ) → Fewer (suc n) m → isTrue (suc k ℕ.≤? m) → Fewer n k
+    fewer-down n m k p q => leNat-trans (suc k) m n q p
+    turnings : (n : ℕ) → Reads-at M (λ k → Fewer n k × Room room whole k) W (reads-of (turning turn first n)) L' whole
+    turnings n <= elim n
+      zero => none-at-all
+        where
+          none-at-all : Reads-at M (λ k → Fewer 0 k × Room room whole k) W (reads-of (turning turn first 0)) L' whole
+          none-at-all <= split
+            .keeps w stop st => leNat-refl _
+            .sound w stop st so m ro => absurd ro.1
+            .complete w stop st so m ro => absurd ro.1
+      (suc zero) =>
+        reads-further-on M (λ k → Fewer 1 k × Room room whole k) W (signs-in (starts-of first))
+          (reads-turned M room W name s (Fewer 0) (Fewer 1) (fewer-down 0) not-first onto back
+            (step Empty (Fewer 0) (λ k i → i.1) unread-yet
+              (hole-shown-itself W known name Empty whole (λ n p → absurd p) (λ e → absurd e) (λ e → absurd e))
+              (in-the-hole (Fewer 0) (turnings 0))))
+      (suc (suc n)) =>
+        reads-further-on M (λ k → Fewer (suc (suc n)) k × Room room whole k) W (signs-in (starts-of first))
+          (reads-turned M room W name s (Fewer (suc n)) (Fewer (suc (suc n))) (fewer-down (suc n)) not-first onto back
+            (step (Known known whole) (Fewer (suc n)) (known-then (Fewer (suc n))) (turning turn first (suc n)) hole-of-first
+              (in-the-hole (Fewer (suc n)) (turnings (suc n)))))
+    turned-freely : (a : Side A) → Hole-shown (inside-circle W name whole) (in-place-of known name (Known known whole)) name a L'
+      → Reads-at M (λ k → Unit × Room room whole k) W (reads-of a) L' whole
+      → Reads-at M (λ k → Unit × Room room whole k) W (reads-of (turn a)) L' whole
+    turned-freely a h r =>
+      reads-turned M room W name s Always Always (λ n k e p → ⋆) not-first onto back
+        (step (Known known whole) Always (known-then Always) a h (in-the-hole Always r))
+    ahead : (n : ℕ) → Hole-shown (inside-circle W name whole) (in-place-of known name (Known known whole)) name (turns-ahead turn first n) L'
+      × Reads-at M (λ k → Unit × Room room whole k) W (reads-of (turns-ahead turn first n)) L' whole
+    ahead n <= elim n
+      zero =>
+        hole-of-first
+        , reads-further-on M (λ k → Unit × Room room whole k) W (signs-in (starts-of first))
+          (reads-enough M (λ k → Unit × Room room whole k) W (λ n → reads-of (turning turn first n))
+            (λ n →
+              reads-less-often M (λ k → Fewer n k × Room room whole k) (λ k → isTrue (suc k ℕ.≤? n) × (Unit × Room room whole k)) W
+                (λ k e → e.1 , e.2.2) (turnings n)))
+      (suc n) =>
+        hole-of-first
+        , reads-further-on M (λ k → Unit × Room room whole k) W (signs-in (starts-of first))
+          (turned-freely (turns-ahead turn first n) (ahead n).1 (ahead n).2)
+
+-- All tokens allowed by `M` that match this sign have this role.
+Has-role (M : Token → Type 0) (r : Role) (x : Sign) : Type 0
+Has-role => (t : Token) → M t → number-of-token t ≡ number-of x → role-of-token t ≡ r
+
+Roles-told (M : Token → Type 0) : {Γ : Holes} {A : Type 0} → Shape Γ A → Type 0
+Roles-told g <= elim g
+  (one-token ts f) => All-used (Has-role M stands) ts
+  (nothing x) => Unit
+  (what-of B f b) => Roles-told M b
+  (one-then-other B C f b c) => Roles-told M b × Roles-told M c
+  (one-or-another a b) => Roles-told M a × Roles-told M b
+  (any-number B f b) => Roles-told M b
+  (within from to a) => All-used (Has-role M opens) [ from ] × All-used (Has-role M closes) [ to ] × Roles-told M a
+  (at-hole h) => Unit
+  (circle name a) => Roles-told M a
+
+role-told (M : Token → Type 0) (r : Role) (t : Token) (m : M t)
+  : (ts : List Sign) → All-used (Has-role M r) ts → isTrue (is-one-of (number-of-token t) (numbers-of ts)) → role-of-token t ≡ r
+role-told ts u a <= elim ts
+  nil u a => absurd a
+  (word x ∷ ts) u a <= elim (one-holds (number-of-token t ℕ.≟ word-number x) (is-one-of (number-of-token t) (numbers-of ts)) a)
+    (word x ∷ ts) u a | left e => u (word x) (left refl) t m (eqNat-path _ _ e)
+    (word x ∷ ts) u a | right a' => role-told M r t m ts (λ y l → u y (right l)) a'
+  (kind x ∷ ts) u a <= elim (one-holds (number-of-token t ℕ.≟ kind-number x) (is-one-of (number-of-token t) (numbers-of ts)) a)
+    (kind x ∷ ts) u a | left e => u (kind x) (left refl) t m (eqNat-path _ _ e)
+    (kind x ∷ ts) u a | right a' => role-told M r t m ts (λ y l → u y (right l)) a'
+  (range x y ∷ ts) u a => role-told M r t m ts (λ y l → u y (right l)) a
+
+given-by-token {A : Type 0} (ts : List Sign) (f : Token → A) : Included (made-by f (a-token-in stands ts)) (a-token-of ts f)
+given-by-token us x (y , (t , p , a , e) , e') => (t , p , a , ap f e ∙ e')
+
+by-token-given {A : Type 0} (ts : List Sign) (f : Token → A) : Included (a-token-of ts f) (made-by f (a-token-in stands ts))
+by-token-given us x (t , p , a , e) => (t , (t , p , a , refl) , e)
+
+Holes-read (M : Token → Type 0) (room : String → ℕ → Type 0) (W : Around) : (Γ : Holes) → Languages Γ → Sides Γ → Type 0
+Holes-read Γ Ls hs <= elim Γ
+  no-holes Ls hs => Unit
+  (with-hole name B Γ) (L , Ls) (a , hs) => Reads M room W (reads-of a) L (at-circle name) × Holes-read M room W Γ Ls hs
+
+holes-read-inside (M : Token → Type 0) (room : String → ℕ → Type 0) (W : Around) (name : String) (s : Seen) (enough : ℕ → Type 0) {ns : List String}
+  : (Γ : Holes) (Ls : Languages Γ) (hs : Sides Γ) → Fresh Γ (name ∷ ns) → Holes-read M room W Γ Ls hs
+    → Holes-read M (room-inside room name s enough) (inside-circle W name s) Γ Ls hs
+holes-read-inside Γ Ls hs p h <= elim Γ
+  no-holes Ls hs p h => ⋆
+  (with-hole other B Γ) (L , Ls) (a , hs) (p , r) (h , k) =>
+    reads-another M room W name other (λ q → p (left q)) s enough h , holes-read-inside M room W name s enough Γ Ls hs r k
+
+reads-at-hole (M : Token → Type 0) (room : String → ℕ → Type 0) (W : Around) (seek : Seek) {A : Type 0} : (Γ : Holes) (Ls : Languages Γ) (hs : Sides Γ)
+  → Holes-read M room W Γ Ls hs → (i : In-hole Γ A) → Reads M room W (reads-of (side-in-hole seek Γ hs i)) (in-hole Γ Ls i) (seen-of-hole Γ i)
+reads-at-hole Γ Ls hs h i <= elim Γ i
+  no-holes Ls hs h i => absurd i
+  (with-hole name B Γ) (L , Ls) (a , hs) (h , r) (left f) => reads-made-by M _ W f (reads-of a) h
+  (with-hole name B Γ) (L , Ls) (a , hs) (h , r) (right i) => reads-at-hole M room W seek Γ Ls hs r i
+
+reads-owing (M : Token → Type 0) (room : String → ℕ → Type 0) (W : Around) {A : Type 0} (ds : List Owed) {r : Reader A} {L : Language A}
+  : (s : Seen) → Reads M room W r L s → Reads M room W r L (owing ds s)
+reads-owing (seen e (start xs ns) g n c o) h =>
+  reads-seen M W W (seen e (start xs ns) g n c o) (seen e (start xs ns) g n c ds) (λ n a → a) (λ n a → a) h
+
+says-inside (room : String → ℕ → Type 0) (known : String → Type 0) (says : (m : String) (n : ℕ) → room m n → known m) (name : String)
+  (whole : Seen) (enough : ℕ → Type 0) (now : Type 0) (once : (n : ℕ) → Itself room name whole enough n → now)
+  : (m : String) (n : ℕ) → room-inside room name whole enough m n → in-place-of known name now m
+says-inside m n r <= elim (same-text name m)
+  m n r | true => once n r
+  m n r | false => says m n r
+
+-- The reader that the library makes from a grammar is correct for the language that the grammar describes.
+reads-right : {Γ : Holes} {A : Type 0} (g : Shape Γ A) (M : Token → Type 0) (room : String → ℕ → Type 0) (W : Around)
+  (known : String → Type 0) (seek : Seek) (Ls : Languages Γ) (hs : Sides Γ) → ((m : String) (n : ℕ) → room m n → known m)
+  → Checked-in W g Ls → Signs-used Whole-sign g → Roles-told M g → Holes-shown W known Γ Ls hs → Holes-read M room W Γ Ls hs
+  → Reads M room W (reads-of (made-in seek g hs)) (describes g Ls) (seen-in g)
+reads-right g M room W known seek Ls hs says h v o k r <= elim g
+  (one-token ts f) M room W known seek Ls hs says h v o k r =>
+    reads-the-same M _ W (given-by-token ts f) (by-token-given ts f)
+      (reads-made-by M _ W f (taking seek (grouped ts)) (reads-token M room W seek stands ts v (λ t m → role-told M stands t m ts o)))
+  (nothing x) M room W known seek Ls hs says h v o k r => reads-nothing M room W x
+  (what-of B f b) M room W known seek Ls hs says h v o k r =>
+    reads-made-by M _ W f (reads-of (made-in seek b hs)) (reads-right b M room W known seek Ls hs says (checked-of W f b Ls h) v o k r)
+  (one-then-other B C f b c) M room W known seek Ls hs says h v o k r =>
+    reads-parts M room W known says f seek (tidy b W Ls (checked-first W f b c Ls h)) (tidy c W Ls (checked-second W f b c Ls h))
+      (nil-left _ _ h.clean) h.kept (shown c W known seek Ls hs (checked-second W f b c Ls h) v.2 k)
+      (reads-right b M room W known seek Ls hs says (checked-first W f b c Ls h) v.1 o.1 k r)
+      (reads-right c M room W known seek Ls hs says (checked-second W f b c Ls h) v.2 o.2 k r)
+  (one-or-another b c) M room W known seek Ls hs says h v o k r =>
+    reads-choice M room W known says seek (tidy b W Ls (checked-one W b c Ls h)) (tidy c W Ls (checked-another W b c Ls h))
+      (nil-left _ _ h.clean) h.kept (shown b W known seek Ls hs (checked-one W b c Ls h) v.1 k)
+      (shown c W known seek Ls hs (checked-another W b c Ls h) v.2 k)
+      (reads-right b M room W known seek Ls hs says (checked-one W b c Ls h) v.1 o.1 k r)
+      (reads-right c M room W known seek Ls hs says (checked-another W b c Ls h) v.2 o.2 k r)
+  (any-number B f b) M room W known seek Ls hs says h v o k r =>
+    reads-made-by M _ W f (as-many seek (made-in seek b hs))
+      (reads-many M room W known says seek (tidy b W Ls (checked-each W f b Ls h)) (nil-left _ _ h.clean) h.kept
+        (shown b W known seek Ls hs (checked-each W f b Ls h) v k)
+        (reads-right b M room W known seek Ls hs says (checked-each W f b Ls h) v o k r))
+  (within from to b) M room W known seek Ls hs says h v o k r =>
+    reads-between M room W seek from to v.1 v.2.1 (λ t m → role-told M opens t m [ from ] o.1) (λ t m → role-told M closes t m [ to ] o.2.1)
+      (tidy b W Ls (checked-within W from to b Ls h))
+      (reads-right b M room W known seek Ls hs says (checked-within W from to b Ls h) v.2.2 o.2.2 k r)
+  (at-hole i) M room W known seek Ls hs says h v o k r => reads-at-hole M room W seek _ Ls hs r i
+  (circle name b) M room W known seek Ls hs says h v o k r =>
+    reads-owing M room W (settled name (all-round name b) (owed-of (seen-in b))).2 (all-round name b)
+      (reads-beginning M _ W
+        (reads-turns M room W known says name (seen-in b) (circle-not-first W name b Ls h) (folded name b Ls) (unfolded name b Ls)
+          (λ a → made-in seek b (a , hs)) _
+          (shown-from-nothing W known name (all-round name b) (λ a → made-in seek b (a , hs))
+            (shown-circle W known name b Ls h (λ a → made-in seek b (a , hs))
+              (λ now a l →
+                shown b (inside-circle W name (all-round name b)) (in-place-of known name now) seek (circled name b Ls , Ls) (a , hs)
+                  (circle-inside W name b Ls h) v
+                  (l , holes-shown-inside W known name now (all-round name b) _ Ls hs (circle-fresh W name b Ls h) k))))
+          (λ now enough once a l q →
+            reads-right b M (room-inside room name (all-round name b) enough) (inside-circle W name (all-round name b)) (in-place-of known name now) seek
+              (circled name b Ls , Ls) (a , hs) (says-inside room known says name (all-round name b) enough now once) (circle-inside W name b Ls h) v o
+              (l , holes-shown-inside W known name now (all-round name b) _ Ls hs (circle-fresh W name b Ls h) k)
+              (q , holes-read-inside M room W name (all-round name b) enough _ Ls hs (circle-fresh W name b Ls h) r))
+          1000))
+
+-- Consequences of a complete grammar having no problems
+
+no-signs-out-of-place : (ts : List Sign) → out-of-place ts ≡ nil → All-used Whole-sign ts
+no-signs-out-of-place ts p x m <= elim ts
+  nil p x m => absurd m
+  (word t ∷ ts) p x m <= elim m
+    (word t ∷ ts) p x (left r) => subst Whole-sign (r ⁻¹) ⋆
+    (word t ∷ ts) p x (right m) => no-signs-out-of-place ts p x m
+  (kind t ∷ ts) p x m <= elim m
+    (kind t ∷ ts) p x (left r) => subst Whole-sign (r ⁻¹) ⋆
+    (kind t ∷ ts) p x (right m) => no-signs-out-of-place ts p x m
+  (range a b ∷ ts) p x m => absurd (no-cons p)
+
+whole-signs-used : (skipped l : Lexis) → faults skipped l ≡ nil → All-used Whole-sign (signs-used l)
+whole-signs-used (lexis ss' os' cs' ks') (lexis ss os cs ks) p =>
+  λ x m →
+    no-signs-out-of-place ((ss ++ os ++ cs) ++ ss' ++ os' ++ cs')
+      (nil-left _ _
+        (nil-right (sharing-numbers (ss ++ os ++ cs)) _
+          (nil-right (each (λ t → is-a-bracket-elsewhere t) (common ss (os ++ cs) ++ common os cs)) _ p)))
+      x (append-left (ss ++ os ++ cs) _ m)
+
+signs-in-role : Role → Lexis → List Sign
+signs-in-role r l <= elim r l
+  opens (lexis ss os cs ks) => os
+  closes (lexis ss os cs ks) => cs
+  stands (lexis ss os cs ks) => ss
+
+same-role : Role → Role → Bool
+same-role r r' <= elim r r'
+  opens opens => true
+  opens closes => false
+  opens stands => false
+  closes opens => false
+  closes closes => true
+  closes stands => false
+  stands opens => false
+  stands closes => false
+  stands stands => true
+
+same-role-path : (r r' : Role) → isTrue (same-role r r') → r ≡ r'
+same-role-path r r' p <= elim r r'
+  opens opens p => refl
+  opens closes p => absurd p
+  opens stands p => absurd p
+  closes opens p => absurd p
+  closes closes p => refl
+  closes stands p => absurd p
+  stands opens p => absurd p
+  stands closes p => absurd p
+  stands stands p => refl
+
+-- Whether a token has this role, if the grammar has a matching sign with that role.
+has-the-role (l : Lexis) (t : Token) (r : Role) : Bool
+has-the-role => if is-one-of (number-of-token t) (numbers-of (signs-in-role r l)) then same-role (role-of-token t) r else true
+
+-- A token has the role that its sign has in the grammar, for example that of an opening bracket.
+Role-told (l : Lexis) (t : Token) : Type 0
+Role-told => isTrue (has-the-role l t opens) × isTrue (has-the-role l t closes) × isTrue (has-the-role l t stands)
+
+among-the-numbers {x : Sign} : (ts : List Sign) → Whole-sign x → Member x ts → isTrue (is-one-of (number-of x) (numbers-of ts))
+among-the-numbers ts w m <= elim ts
+  nil w m => absurd m
+  (word t ∷ ts) w m <= elim m
+    (word t ∷ ts) w (left r) => first-holds _ _ (subst (λ x → isTrue (number-of x ℕ.≟ word-number t)) (r ⁻¹) (eqNat-refl (word-number t)))
+    (word t ∷ ts) w (right m) => second-holds _ _ (among-the-numbers ts w m)
+  (kind t ∷ ts) w m <= elim m
+    (kind t ∷ ts) w (left r) => first-holds _ _ (subst (λ x → isTrue (number-of x ℕ.≟ kind-number t)) (r ⁻¹) (eqNat-refl (kind-number t)))
+    (kind t ∷ ts) w (right m) => second-holds _ _ (among-the-numbers ts w m)
+  (range a b ∷ ts) w m <= elim m
+    (range a b ∷ ts) w (left r) => absurd (subst Whole-sign r w)
+    (range a b ∷ ts) w (right m) => among-the-numbers ts w m
+
+role-is-told (l : Lexis) (t : Token) (told : Role-told l t)
+  : (r : Role) (x : Sign) → Whole-sign x → Member x (signs-in-role r l) → number-of-token t ≡ number-of x → role-of-token t ≡ r
+role-is-told r x w m q => same-role-path (role-of-token t) r (subst isTrue (if-true _ (listed r x w m q)) (told-of r))
+  where
+    told-of : (r : Role) → isTrue (has-the-role l t r)
+    told-of r <= elim r
+      opens => told.1
+      closes => told.2.1
+      stands => told.2.2
+    listed : (r : Role) (x : Sign) → Whole-sign x → Member x (signs-in-role r l) → number-of-token t ≡ number-of x
+      → isTrue (is-one-of (number-of-token t) (numbers-of (signs-in-role r l)))
+    listed r x w m q =>
+      subst (λ n → isTrue (is-one-of n (numbers-of (signs-in-role r l)))) (q ⁻¹) (among-the-numbers (signs-in-role r l) w m)
+
+used-in-role (x : Sign) : (r : Role) (l : Lexis) → Member x (signs-in-role r l) → Member x (signs-used l)
+used-in-role r l m <= elim r l
+  opens (lexis ss os cs ks) m => append-right ss _ (append-left os cs m)
+  closes (lexis ss os cs ks) m => append-right ss _ (append-right os cs m)
+  stands (lexis ss os cs ks) m => append-left ss _ m
+
+role-by-first (x : Sign) : (r : Role) (l k : Lexis) → Member x (signs-in-role r l) → Member x (signs-in-role r (of-both l k))
+role-by-first r l k m <= elim r l k
+  opens (lexis ss os cs ks) (lexis ss' os' cs' ks') m => union-left same-sign same-sign-path os os' m
+  closes (lexis ss os cs ks) (lexis ss' os' cs' ks') m => union-left same-sign same-sign-path cs cs' m
+  stands (lexis ss os cs ks) (lexis ss' os' cs' ks') m => union-left same-sign same-sign-path ss ss' m
+
+role-by-second (x : Sign) : (r : Role) (l k : Lexis) → Member x (signs-in-role r k) → Member x (signs-in-role r (of-both l k))
+role-by-second r l k m <= elim r l k
+  opens (lexis ss os cs ks) (lexis ss' os' cs' ks') m => union-right same-sign os os' m
+  closes (lexis ss os cs ks) (lexis ss' os' cs' ks') m => union-right same-sign cs cs' m
+  stands (lexis ss os cs ks) (lexis ss' os' cs' ks') m => union-right same-sign ss ss' m
+
+all-roles-told (M : Token → Type 0) : {Γ : Holes} {A : Type 0} (g : Shape Γ A)
+  → ((r : Role) (x : Sign) → Member x (signs-in-role r (lexis-in g)) → Has-role M r x) → Roles-told M g
+all-roles-told g u <= elim g
+  (one-token ts f) u => u stands
+  (nothing x) u => ⋆
+  (what-of B f b) u => all-roles-told M b u
+  (one-then-other B C f b c) u =>
+    all-roles-told M b (λ r x m → u r x (role-by-first x r (lexis-in b) (lexis-in c) m))
+    , all-roles-told M c (λ r x m → u r x (role-by-second x r (lexis-in b) (lexis-in c) m))
+  (one-or-another b c) u =>
+    all-roles-told M b (λ r x m → u r x (role-by-first x r (lexis-in b) (lexis-in c) m))
+    , all-roles-told M c (λ r x m → u r x (role-by-second x r (lexis-in b) (lexis-in c) m))
+  (any-number B f b) u => all-roles-told M b u
+  (within from to b) u =>
+    (λ x m → u opens x (role-by-first x opens (lexis nil [ from ] [ to ] nil) (lexis-in b) m))
+    , (λ x m → u closes x (role-by-first x closes (lexis nil [ from ] [ to ] nil) (lexis-in b) m))
+    , all-roles-told M b (λ r x m → u r x (role-by-second x r (lexis nil [ from ] [ to ] nil) (lexis-in b) m))
+  (at-hole h) u => ⋆
+  (circle name b) u => all-roles-told M b u
+
+-- This parser has the reader that the library makes from the grammar.
+Parser-of {A : Type 0} (g : Shape no-holes A) (p : Parser A) : Type 0
+Parser-of => (words : Words) × (kinds : Kinds) × (seek : Seek) × p ≡ grammar (reads-of (made-in seek g no-sides)) words kinds seek
+
+-- The input is parsed as this value, with no mistakes other than those known before.
+Reads-as {A : Type 0} (p : Parser A) (known : List Mistake) (input : List Token) (x : A) : Type 0
+Reads-as => done-value (read-tokens p known input) ≡ just x × done-mistakes (read-tokens p known input) ≡ known
+
+never-one-more : (n : ℕ) → ¬ isTrue (suc n ℕ.≤? n)
+never-one-more n p <= elim n
+  zero p => p
+  (suc n) p => never-one-more n p
+
+starting (known : List Mistake) (input : List Token) : State input
+starting => state known false nil input (length input) (suc (length input)) refl refl
+
+-- A reader that is correct for a language, applied to a complete input.
+reads-all-described (M : Token → Type 0) (W : Around) {A : Type 0} {r : Reader A} {L : Language A} {s : Seen}
+  (h : Reads M (λ m n → Unit) W r L s) (seek : Seek) (known : List Mistake) (input : List Token) (told : Every M input) (x : A) (a : L input x)
+  : done-value (completed seek (r input nil (starting known input))) ≡ just x
+    × done-mistakes (completed seek (r input nil (starting known input))) ≡ known
+reads-all-described =>
+  let o : Outcome A input = r input nil (starting known input) in
+  let g : Read-as x nil (starting known input) o =
+    h.complete input nil (starting known input) refl told ((λ m l → ⋆) , λ m k p → ⋆) input nil x (append-nothing input ⁻¹) a ⋆ ⋆ in
+  completed-value seek o ∙ g.1 , completed-at-end seek o g.2.1 ∙ g.2.2.2
+
+described-all-read (M : Token → Type 0) (W : Around) {A : Type 0} {r : Reader A} {L : Language A} {s : Seen}
+  (h : Reads M (λ m n → Unit) W r L s) (seek : Seek) (known : List Mistake) (input : List Token) (told : Every M input)
+  (clean : done-mistakes (completed seek (r input nil (starting known input))) ≡ known)
+  : (x : A) × L input x
+described-all-read => as-read (h.sound input nil (starting known input) refl told ((λ m l → ⋆) , λ m k p → ⋆))
+  where
+    o : Outcome A input
+    o => r input nil (starting known input)
+    no-more-than-known : ¬ isTrue (suc (length known) ℕ.≤? length (done-mistakes (completed seek o)))
+    no-more-than-known more => never-one-more (length known) (subst (λ ms → isTrue (suc (length known) ℕ.≤? length ms)) clean more)
+    all-of-it : (us rest : List Token) (x : A) → input ≡ us ++ rest → L us x → Read-as x rest (starting known input) o → (x : A) × L input x
+    all-of-it us rest x p a g <= elim rest
+      us nil x p a g => (x , subst (λ ts → L ts x) ((p ∙ append-nothing us) ⁻¹) a)
+      us (t ∷ rest) x p a g =>
+        absurd
+          (no-more-than-known
+            (subst (λ ms → isTrue (suc (length ms) ℕ.≤? length (done-mistakes (completed seek o)))) g.2.2.2
+              (completed-asks seek o g.2.2.1 (not-ended (state-of o) t rest g.2.1))))
+    as-read : Read-well L (starting known input) o ⊎ One-more (starting known input) (state-of o) → (x : A) × L input x
+    as-read r <= elim r
+      (left (us , rest , x , p , a , g)) => all-of-it us rest x p a g
+      (right more) => absurd (no-more-than-known (leNat-trans (suc (length known)) _ _ more (completed-keeps seek o)))
+
+whole-reads {A : Type 0} (g : Shape no-holes A) (skipped : Lexis) (rule : clashes-in g ≡ nil) (faultless : faults skipped (lexis-in g) ≡ nil)
+  (seek : Seek)
+  : (W : Around) × Reads (Role-told (lexis-in g)) (λ m n → Unit) W (reads-of (made-in seek g no-sides)) (describes g no-languages) (seen-in g)
+whole-reads =>
+  let p : sharing-numbers (signs-used (lexis-in g)) ≡ nil = no-numbers-shared skipped (lexis-in g) faultless in
+  nothing-around (lexis-in g) p
+  , reads-right g (Role-told (lexis-in g)) (λ m n → Unit) (nothing-around (lexis-in g) p) (λ m → Unit) seek no-languages no-sides (λ m n r → ⋆)
+    (checked-whole g rule p) (all-signs-used Whole-sign g (whole-signs-used skipped (lexis-in g) faultless))
+    (all-roles-told (Role-told (lexis-in g)) g (λ r x m t told q →
+        role-is-told (lexis-in g) t told r x (whole-signs-used skipped (lexis-in g) faultless x (used-in-role x r (lexis-in g) m)) m q)) ⋆ ⋆
+
+-- Everything that a grammar describes is parsed without mistakes, as the value it describes.
+accepts-what-is-described {A : Type 0} (g : Shape no-holes A) (skipped : Lexis) (rule : clashes-in g ≡ nil)
+  (faultless : faults skipped (lexis-in g) ≡ nil) (p : Parser A) (of-it : Parser-of g p) (known : List Mistake) (input : List Token)
+  (told : Every (Role-told (lexis-in g)) input) (x : A) (a : describes g no-languages input x)
+  : Reads-as p known input x
+accepts-what-is-described => subst (λ p → Reads-as p known input x) (of-it.2.2.2 ⁻¹) (reading of-it.2.2.1)
+  where
+    reading : (seek : Seek) → Reads-as (grammar (reads-of (made-in seek g no-sides)) of-it.1 of-it.2.1 seek) known input x
+    reading seek =>
+      let r : (W : Around) × Reads (Role-told (lexis-in g)) (λ m n → Unit) W (reads-of (made-in seek g no-sides)) (describes g no-languages) (seen-in g) =
+        whole-reads g skipped rule faultless seek in
+      reads-all-described (Role-told (lexis-in g)) r.1 r.2 seek known input told x a
+
+-- If the input is parsed without mistakes, the grammar describes it, with the value that was returned.
+describes-what-is-accepted {A : Type 0} (g : Shape no-holes A) (skipped : Lexis) (rule : clashes-in g ≡ nil)
+  (faultless : faults skipped (lexis-in g) ≡ nil) (p : Parser A) (of-it : Parser-of g p) (known : List Mistake) (input : List Token)
+  (told : Every (Role-told (lexis-in g)) input) (clean : done-mistakes (read-tokens p known input) ≡ known)
+  : (x : A) × describes g no-languages input x × Reads-as p known input x
+describes-what-is-accepted =>
+  let r : (W : Around) × Reads (Role-told (lexis-in g)) (λ m n → Unit) W (reads-of (made-in of-it.2.2.1 g no-sides)) (describes g no-languages)
+      (seen-in g) = whole-reads g skipped rule faultless of-it.2.2.1 in
+  let found : (x : A) × describes g no-languages input x =
+    described-all-read (Role-told (lexis-in g)) r.1 r.2 of-it.2.2.1 known input told
+      (subst (λ p → done-mistakes (read-tokens p known input) ≡ known) of-it.2.2.2 clean) in
+  found.1 , found.2 , accepts-what-is-described g skipped rule faultless p of-it known input told found.1 found.2
+
+-- The parser reports a mistake exactly when the grammar does not describe the input.
+mistakes-are-told {A : Type 0} (g : Shape no-holes A) (skipped : Lexis) (rule : clashes-in g ≡ nil)
+  (faultless : faults skipped (lexis-in g) ≡ nil) (p : Parser A) (of-it : Parser-of g p) (input : List Token)
+  (told : Every (Role-told (lexis-in g)) input)
+  : ((¬ (done-mistakes (read-tokens p nil input) ≡ nil)) → ¬ ((x : A) × describes g no-languages input x))
+    × ((¬ ((x : A) × describes g no-languages input x)) → ¬ (done-mistakes (read-tokens p nil input) ≡ nil))
+mistakes-are-told =>
+  (λ wrong found → wrong (accepts-what-is-described g skipped rule faultless p of-it nil input told found.1 found.2).2)
+  , λ none-such clean →
+    let found : (x : A) × describes g no-languages input x × Reads-as p nil input x =
+      describes-what-is-accepted g skipped rule faultless p of-it nil input told clean in
+    none-such (found.1 , found.2.1)

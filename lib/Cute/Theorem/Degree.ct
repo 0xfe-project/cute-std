@@ -1,0 +1,23 @@
+open import Builtin.Path
+open import Builtin.Int
+open import Builtin.HLevel
+open import Cute.HITs.Circle
+open import Cute.HITs.Suspension
+open import Cute.Theorem.Hopf
+
+Loop2 : Type 0
+Loop2 => Path (north {S1} ≡ north) refl refl
+
+-- A two-dimensional loop rotates the fibre over the pole. Its degree is how often that rotation winds.
+degree : Loop2 → ℤ
+degree p => winding (λ i → transp (λ j → Hopf (p i j)) 0 base)
+
+-- Each point of the circle gives a loop on the sphere: up its meridian and back down the one at `base`.
+over (x : S1) : north {S1} ≡ north
+over => (merid x ◌) ∙ (merid base ◌) ⁻¹
+
+over-base : over base ≡ refl
+over-base => cancel ((merid {S1} base ◌) ⁻¹)
+
+once : Loop2
+once => over-base ⁻¹ ∙ ap over (loop ◌) ∙ over-base

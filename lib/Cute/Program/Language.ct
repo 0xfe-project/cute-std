@@ -1,0 +1,64 @@
+open import Builtin.Nat
+open import Builtin.Int
+open import Builtin.Scalar
+open import Builtin.Unit
+open import Builtin.List
+
+data Kind : Type 0 where
+  one array : (t : Scalar) → Kind
+
+data Term (V : Kind → Type 0) (t : Scalar) : Type 0 where
+  variable : (x : V (one t)) → Term V t
+  #◌ : (n : ℤ) → Term V t
+  ◌+◌ ◌-◌ ◌*◌ ◌/◌ ◌%◌ : (a b : Term V t) → Term V t
+  size◌ : {s : Scalar} (xs : V (array s)) → Term V t
+  ◌!◌ ◌!old◌ : {s : Scalar} (xs : V (array t)) (i : Term V s) → Term V t
+
+data Test (V : Kind → Type 0) : Type 0 where
+  ◌<◌ ◌≤◌ ◌==◌ ◌≠◌ : {t : Scalar} (a b : Term V t) → Test V
+  ◌and◌ ◌or◌ : (p q : Test V) → Test V
+
+data Claim (V : Kind → Type 0) : Type 0 where
+  ◌<◌ ◌≤◌ ◌==◌ ◌≠◌ : {t : Scalar} (a b : Term V t) → Claim V
+  ◌and◌ ◌or◌ ◌⇒◌ : (p q : Claim V) → Claim V
+  always : Claim V
+  every◌ : (p : Term V int64 → Claim V) → Claim V
+
+-- What a method receives: a term for a number, or a name for an array.
+Argument (V : Kind → Type 0) : Kind → Type 0
+Argument k <= elim k
+  (one t) => Term V t
+  (array t) => V (array t)
+
+Taking (V : Kind → Type 0) (R : Type 0) : List Kind → Type 0
+Taking ks <= elim ks
+  nil => R
+  (k ∷ ks) => Argument V k → Taking V R ks
+
+-- The same as a tuple.
+Arguments (V : Kind → Type 0) : List Kind → Type 0
+Arguments ks <= elim ks
+  nil => Unit
+  (k ∷ ks) => Argument V k × Arguments V ks
+
+taking {V : Kind → Type 0} {R : Type 0} : (ks : List Kind) → (Arguments V ks → R) → Taking V R ks
+taking ks f <= elim ks
+  nil f => f ⋆
+  (k ∷ ks) f => λ a → taking ks (λ as → f (a , as))
+
+order methods
+order codes stronger than methods
+order assignments stronger than codes methods
+order implications stronger than codes assignments
+order alternatives stronger than implications codes assignments
+order tests stronger than alternatives implications codes assignments
+order sums stronger than tests alternatives implications codes assignments
+order products stronger than sums tests alternatives implications codes assignments
+order places stronger than products sums tests alternatives implications codes assignments
+right ◌⇒◌ in implications
+right ◌and◌ ◌or◌ in alternatives
+none ◌<◌ ◌≤◌ ◌==◌ ◌≠◌ in tests
+left ◌+◌ ◌-◌ in sums
+left ◌*◌ ◌/◌ ◌%◌ in products
+right #◌ size◌ in places
+none ◌!◌ ◌!old◌ in places

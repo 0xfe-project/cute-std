@@ -1,0 +1,108 @@
+open import Builtin.Path
+open import Builtin.Equiv
+open import Builtin.HLevel
+open import Cute.HITs.Groupoid
+open import Cute.HITs.Truncation
+open import Cute.Algebra.Monoid
+open import Cute.Algebra.Group
+open import Cute.Algebra.Homomorphism
+open import Cute.Reasoning.Path
+
+-- A subset of a group that contains the unit and is closed under products and
+-- inverses.
+record Subgroup ℓ ℓ' (G : Group ℓ) : Type (ℓ ⊔ (ℓ' + 1)) where
+  member : Element G.monoid → Type ℓ'
+  isProp-member : (x : Element G.monoid) → isProp (member x)
+  has-unit : member G.unit
+  has-products : (x y : Element G.monoid) → member x → member y → member (x · y)
+  has-inverses : (x : Element G.monoid) → member x → member (inverse x)
+
+none ◌∈◌ weaker than ◌·◌
+
+◌∈◌ {G : Group ℓ} (x : Element G.monoid) (S : Subgroup ℓ ℓ' G) : Type ℓ'
+◌∈◌ => S.member x
+
+isProp-member {G : Group ℓ} (S : Subgroup ℓ ℓ' G) (x : Element G.monoid) : isProp (x ∈ S)
+isProp-member => S.isProp-member x
+
+member-path {G : Group ℓ} (S : Subgroup ℓ ℓ' G) {x y : (x : Element G.monoid) × x ∈ S}
+  (p : x.1 ≡ y.1)
+  : x ≡ y
+member-path i =>
+  (p i , isProp-over {Element G.monoid} {λ z → z ∈ S} (isProp-member S) p x.2 y.2 i)
+
+-- The elements of a subgroup form a group.
+subgroup {G : Group ℓ} (S : Subgroup ℓ ℓ' G) : Group (ℓ ⊔ ℓ')
+subgroup <= split
+  .Element => (x : Element G.monoid) × x ∈ S
+  .isSet-Element => isSet-subtype G.isSet-Element (isProp-member S)
+  .◌·◌ x y => (x.1 · y.1 , S.has-products x.1 y.1 x.2 y.2)
+  .unit => (G.unit , S.has-unit)
+  .assoc x y z => member-path S (assoc x.1 y.1 z.1)
+  .unit-left x => member-path S (unit-left x.1)
+  .unit-right x => member-path S (unit-right x.1)
+  .inverses =>
+    left-inverses (λ x → (inverse x.1 , S.has-inverses x.1 x.2))
+      (λ x → member-path S (inverse-left x.1))
+
+inclusion {G : Group ℓ} (S : Subgroup ℓ ℓ' G) : Homomorphism (subgroup S).monoid G.monoid
+inclusion <= split
+  .map x => x.1
+  .preserves-unit => refl
+  .preserves-product x y => refl
+
+-- The elements that a homomorphism maps to the unit.
+kernel {G : Group ℓ} {H : Group ℓ'} (f : Homomorphism G.monoid H.monoid) : Subgroup ℓ ℓ' G
+kernel <= split
+  .member x => f.map x ≡ H.unit
+  .isProp-member x => H.isSet-Element (f.map x) H.unit
+  .has-unit => f.preserves-unit
+  .has-products x y p q => f.preserves-product x y ∙ (λ i → p i · q i) ∙ unit-left H.unit
+  .has-inverses x p => preserves-inverse f x ∙ ap (inverse {H}) p ∙ inverse-unit H
+
+-- The elements that a homomorphism reaches.
+image {G : Group ℓ} {H : Group ℓ'} (f : Homomorphism G.monoid H.monoid) : Subgroup ℓ' (ℓ ⊔ ℓ') H
+image <= split
+  .member y => Trunc (fiber f.map y)
+  .isProp-member y => squash
+  .has-unit => inc (G.unit , f.preserves-unit)
+  .has-products x y p q =>
+    rec squash
+      (λ (a : fiber f.map x) →
+        map
+          (λ (b : fiber f.map y) →
+            (a.1 · b.1 , f.preserves-product a.1 b.1 ∙ (λ i → a.2 i · b.2 i)))
+          q)
+      p
+  .has-inverses y =>
+    map (λ (a : fiber f.map y) → (inverse a.1 , preserves-inverse f a.1 ∙ ap (inverse {H}) a.2))
+
+-- The homomorphism `f`, with its image as codomain.
+onto-image {G : Group ℓ} {H : Group ℓ'} (f : Homomorphism G.monoid H.monoid)
+  : Homomorphism G.monoid (subgroup (image f)).monoid
+onto-image <= split
+  .map x => (f.map x , inc (x , refl))
+  .preserves-unit => member-path (image f) f.preserves-unit
+  .preserves-product x y => member-path (image f) (f.preserves-product x y)
+
+-- Elements with the same image differ by an element of the kernel.
+same-in-kernel {G : Group ℓ} {H : Group ℓ'} (f : Homomorphism G.monoid H.monoid) (x y : Element G.monoid)
+  (p : f.map x ≡ f.map y)
+  : inverse x · y ∈ kernel f
+same-in-kernel =>
+  f.map (inverse x · y)       ≡⟨ f.preserves-product (inverse x) y ⟩
+  f.map (inverse x) · f.map y ≡⟨ ap (f.map (inverse x) ·◌) p ⁻¹ ⟩
+  f.map (inverse x) · f.map x ≡⟨ f.preserves-product (inverse x) x ⁻¹ ⟩
+  f.map (inverse x · x)       ≡⟨ ap f.map (inverse-left x) ⟩
+  f.map G.unit                ≡⟨ f.preserves-unit ⟩
+  H.unit                      ∎
+
+-- A homomorphism with trivial kernel is therefore injective.
+trivial-kernel {G : Group ℓ} {H : Group ℓ'} (f : Homomorphism G.monoid H.monoid)
+  (trivial : (x : Element G.monoid) → x ∈ kernel f → x ≡ G.unit)
+  (x y : Element G.monoid)
+  (p : f.map x ≡ f.map y)
+  : x ≡ y
+trivial-kernel =>
+  cancel-left {G} (inverse x)
+    (inverse-left x ∙ trivial (inverse x · y) (same-in-kernel f x y p) ⁻¹)

@@ -1,0 +1,271 @@
+open import Builtin.Path
+open import Builtin.Bool
+open import Builtin.Empty
+open import Builtin.HLevel
+open import Cute.HITs.Circle
+open import Cute.HITs.Groupoid
+open import Cute.HITs.TwoGroupoid
+open import Cute.HITs.Suspension
+open import Cute.HITs.Truncation
+open import Cute.Theorem.EckmannHilton
+open import Cute.Theorem.Freudenthal
+open import Cute.Theorem.Twist
+open import Cute.Theorem.SignedTurn
+open import Cute.Theorem.Sign
+
+S² : Type 0
+S² => Susp S1
+
+S³ : Type 0
+S³ => Susp S²
+
+signed-circle : Turning
+signed-circle => (Signed-circle , (signed-turn , (symmetric-turn , isTwoGroupoid-Signed-circle)))
+
+-- The double loop that goes once over the 2-sphere.
+second : Path (north {S1} ≡ north) refl refl
+second i k <= box m
+  i = 0 ↦ merid base (k ∧ ~ m)
+  i = 1 ↦ merid base (k ∧ ~ m)
+  k = 0 ↦ north
+  k = 1 ↦ merid base (~ m)
+  ────────────────────────────
+  merid (loop i) k
+
+-- The triple loop that goes once over the 3-sphere.
+third : Path (Path (north {S²} ≡ north) refl refl) refl refl
+third i j k <= box m
+  i = 0 ↦ merid north (k ∧ ~ m)
+  i = 1 ↦ merid north (k ∧ ~ m)
+  j = 0 ↦ merid north (k ∧ ~ m)
+  j = 1 ↦ merid north (k ∧ ~ m)
+  k = 0 ↦ north
+  k = 1 ↦ merid north (~ m)
+  ─────────────────────────────
+  merid (second i j) k
+
+Doubled {A : Type ℓ} {a : A} (q : a ≡ a) : Type ℓ
+Doubled => PathP (λ i → q i ≡ q i) q q
+
+-- A square with the loop `q` on all four sides, compared with the square `along-itself q`.
+sphere {A : Type ℓ} {a : A} {q : a ≡ a} (s : Doubled q) : Path (a ≡ a) refl refl
+sphere i j <= box m
+  i = 0 ↦ q (j ∧ ~ m)
+  i = 1 ↦ along-itself q (~ m) (j ∧ ~ m)
+  j = 0 ↦ q (i ∧ ~ m)
+  j = 1 ↦ along-itself q (i ∧ ~ m) (~ m)
+  ──────────────────────────────────────
+  s i j
+
+turned-twice {A : Type ℓ} (t : Rotation A) (x : A) : Doubled (t x)
+turned-twice i j => t (t x i) j
+
+along-itself-map {A : Type ℓ} {B : Type ℓ'} (f : A → B) {a : A} (q : a ≡ a) (r : f a ≡ f a)
+  (e : (λ i → f (q i)) ≡ r)
+  : PathP (λ n → PathP (λ i → e n i ≡ e n i) (e n) (e n)) (λ i j → f (along-itself q i j)) (along-itself r)
+along-itself-map n i j <= box k
+  n = 0 ↦ f (hfill (λ k → [ i = 0 ↦ q (j ∨ ~ k) | i = 1 ↦ q (j ∧ k) | j = 0 ↦ q (i ∨ ~ k) | j = 1 ↦ q (i ∧ k) ]) a k)
+  n = 1 ↦ hfill (λ k → [ i = 0 ↦ r (j ∨ ~ k) | i = 1 ↦ r (j ∧ k) | j = 0 ↦ r (i ∨ ~ k) | j = 1 ↦ r (i ∧ k) ]) (f a) k
+  i = 0 ↦ e n (j ∨ ~ k)
+  i = 1 ↦ e n (j ∧ k)
+  j = 0 ↦ e n (i ∨ ~ k)
+  j = 1 ↦ e n (i ∧ k)
+  ────────────────────────────────────────────────────────────
+  f a
+
+double-map-over {A : Type ℓ} {B : Type ℓ'} (f : A → B) (h : Rotation A) (t : Rotation B)
+  (e : (x : A) → (λ i → f (h x i)) ≡ t (f x)) {x : A} {y : B} (r : f x ≡ y)
+  : PathP (λ n → r n ≡ r n) (λ j → f (h x j)) (t y)
+double-map-over n j <= box m
+  j = 0 ↦ r (m ∧ n)
+  j = 1 ↦ r (m ∧ n)
+  n = 0 ↦ f (h x j)
+  n = 1 ↦ t (r m) j
+  ─────────────────
+  e x n j
+
+-- A function that respects rotations maps the sphere of one to the sphere of the other.
+sphere-map {A : Type ℓ} {B : Type ℓ'} (f : A → B) (h : Rotation A) (t : Rotation B)
+  (e : (x : A) → (λ i → f (h x i)) ≡ t (f x)) (x : A)
+  : (λ i j → f (sphere (turned-twice h x) i j)) ≡ sphere (turned-twice t (f x))
+sphere-map n i j <= box m
+  n = 0 ↦
+    f (hfill (λ m →
+         [ i = 0 ↦ h x (j ∧ ~ m)
+         | i = 1 ↦ along-itself (h x) (~ m) (j ∧ ~ m)
+         | j = 0 ↦ h x (i ∧ ~ m)
+         | j = 1 ↦ along-itself (h x) (i ∧ ~ m) (~ m) ]) (turned-twice h x i j) m)
+  n = 1 ↦
+    hfill (λ m →
+      [ i = 0 ↦ t (f x) (j ∧ ~ m)
+      | i = 1 ↦ along-itself (t (f x)) (~ m) (j ∧ ~ m)
+      | j = 0 ↦ t (f x) (i ∧ ~ m)
+      | j = 1 ↦ along-itself (t (f x)) (i ∧ ~ m) (~ m) ]) (turned-twice t (f x) i j) m
+  i = 0 ↦ both n (j ∧ ~ m)
+  i = 1 ↦ along-itself-map f (h x) (t (f x)) both n (~ m) (j ∧ ~ m)
+  j = 0 ↦ both n (i ∧ ~ m)
+  j = 1 ↦ along-itself-map f (h x) (t (f x)) both n (i ∧ ~ m) (~ m)
+  ────────────────────────────────────────────────────────────
+  double-map-over f h t e (λ n → both n i) n j
+  where
+    both : (λ i → f (h x i)) ≡ t (f x)
+    both n i => double-map-over f h t e (refl {_} {f x}) n i
+
+-- The loop `q i` after the path `p`.
+after {A : Type ℓ} {a b : A} (q : Path (b ≡ b) refl refl) : Rotation (a ≡ b)
+after p i k <= box m
+  i = 0 ↦ p k
+  i = 1 ↦ p k
+  k = 0 ↦ a
+  k = 1 ↦ q i m
+  ─────────────
+  p k
+
+moved-by {A : Type ℓ} {a : A} (P : A → Type ℓ') (q : Path (a ≡ a) refl refl) : Rotation (P a)
+moved-by z i => transp (λ k → P (q i k)) (i ∨ ~ i) z
+
+moved-after {A : Type ℓ} {a : A} (P : A → Type ℓ') (q : Path (a ≡ a) refl refl) (z : P a) (p : a ≡ a)
+  : (λ i → subst P (after q p i) z) ≡ moved-by P q (subst P p z)
+moved-after n i =>
+  transp (λ m → P (q i (~ n ∨ m))) (~ n ∨ i ∨ ~ i)
+    (transp (λ k → P (hfill (λ m → [ i = 0 ↦ p k | i = 1 ↦ p k | k = 0 ↦ a | k = 1 ↦ q i m ]) (p k) (~ n))) 0 z)
+
+-- How the sphere of a loop moves a fibre.
+sphere-moves {A : Type ℓ} {a : A} (P : A → Type ℓ') (q : Path (a ≡ a) refl refl) (t : Rotation (P a))
+  (e : (z : P a) → moved-by P q z ≡ t z) (z : P a)
+  : (λ i j → subst P (sphere (turned-twice (after q) refl) i j) z) ≡ sphere (turned-twice t (subst P refl z))
+sphere-moves =>
+  sphere-map (λ p → subst P p z) (after q) t (λ p → moved-after P q z p ∙ e (subst P p z)) refl
+
+turn-reads : read-plane (λ i j → (sphere (turned-twice signed-turn (base , dot point2)) i j).2) ≡ true
+turn-reads => refl
+
+DoubleRotation (A : Type ℓ) : Type ℓ
+DoubleRotation => (x : A) → Path (x ≡ x) refl refl
+
+-- Transport along the twist of a rotation undoes the rotation.
+twist-undoes {A : Type ℓ} (t : Rotation A) (x : A)
+  : (λ i → t (transp (λ k → twist t (~ i) k) (i ∨ ~ i) x) (~ i)) ≡ refl {_} {x}
+twist-undoes n i => unglue (transp (λ k → twist t (~ i) (k ∧ ~ n)) (i ∨ ~ i ∨ n) x)
+
+double-twist-undoes {A : Type ℓ} (r : DoubleRotation A) (x : A)
+  : Path (Path (x ≡ x) refl refl) (λ i j → r (transp (λ k → double-twist r i j k) (i ∨ ~ i ∨ j ∨ ~ j) x) i j) refl
+double-twist-undoes n i j =>
+  unglue (transp (λ k → double-twist r i j (k ∧ ~ n)) (i ∨ ~ i ∨ j ∨ ~ j ∨ n) x)
+
+rotation-from {A : Type ℓ} (t : Rotation A) {x : A} (s : x ≡ x) (b : (λ i → t (s i) (~ i)) ≡ refl)
+  : s ≡ t x
+rotation-from n i <= box u
+  n = 0 ↦ t (s i) (~ u ∧ ~ i)
+  n = 1 ↦ t x (~ u ∨ i)
+  i = 0 ↦ t x (~ u)
+  i = 1 ↦ x
+  ───────────────────────────
+  b n i
+
+double-rotation-from {A : Type ℓ} (r : DoubleRotation A) {x : A} (s : Path (x ≡ x) refl refl)
+  (b : Path (Path (x ≡ x) refl refl) (λ i j → r (s i j) i j) refl)
+  : Path (Path (x ≡ x) refl refl) s (r x ⁻¹)
+double-rotation-from n i j <= box u
+  n = 0 ↦ r (s i j) (i ∨ u) j
+  n = 1 ↦ r x (u ∧ ~ i) j
+  i = 0 ↦ r x u j
+  i = 1 ↦ x
+  j = 0 ↦ x
+  j = 1 ↦ x
+  ───────────────────────────
+  b n i j
+
+TripleLoop (A : Type ℓ) : Type (ℓ + 1)
+TripleLoop => Path (Path (A ≡ A) refl refl) refl refl
+
+third-opened {A : Type ℓ} (l : TripleLoop A)
+  : Path (TripleLoop A) (λ i j k → family-over l (third i j k)) (λ i j k → family-over l (merid (second i j) k))
+third-opened n i j k =>
+  family-over l
+    (hfill (λ m →
+         [ i = 0 ↦ merid north (k ∧ ~ m)
+         | i = 1 ↦ merid north (k ∧ ~ m)
+         | j = 0 ↦ merid north (k ∧ ~ m)
+         | j = 1 ↦ merid north (k ∧ ~ m)
+         | k = 0 ↦ north
+         | k = 1 ↦ merid north (~ m) ]) (merid (second i j) k) (~ n))
+
+second-opened {A : Type ℓ} (l : TripleLoop A)
+  : Path (TripleLoop A) (λ i j k → family-over l (merid (second i j) k)) l
+second-opened n i j k =>
+  family-over l
+    (merid (hfill (λ m →
+         [ i = 0 ↦ merid base (j ∧ ~ m)
+         | i = 1 ↦ merid base (j ∧ ~ m)
+         | j = 0 ↦ north
+         | j = 1 ↦ merid base (~ m) ]) (merid (loop i) j) (~ n)) k)
+
+-- Where a triple loop of types moves a point.
+moving {A : Type ℓ} (l : TripleLoop A) (x : A) : Path (x ≡ x) refl refl
+moving i j => transp (λ k → l i j k) (i ∨ ~ i ∨ j ∨ ~ j) x
+
+moved-along {A : Type ℓ} (r : DoubleRotation A) (x : A)
+  : Path (Path (x ≡ x) refl refl) (moving (λ i j k → family-over (double-twist r) (third i j k)) x) (r x ⁻¹)
+moved-along =>
+  ap (moving ◌ x) (third-opened (double-twist r) ∙ second-opened (double-twist r))
+    ∙ double-rotation-from r (moving (double-twist r) x) (double-twist-undoes r x)
+
+-- The fibre over a loop of the 3-sphere, for the family given by `r`.
+Fibre {P : Type 0 → Type 0} (r : DoubleRotation ((Z : Type 0) × P Z)) (y : (Z : Type 0) × P Z)
+  (p : north {S²} ≡ north)
+  : Type 0
+Fibre => (subst (family-over (double-twist r)) p y).1
+
+-- What exchanging `third` with itself gives, one dimension higher.
+fourth : Path (Path (Path (north {S²} ≡ north) refl refl) refl refl) refl refl
+fourth => sphere (turned-twice (after third) refl)
+
+fixed-ends {P : Type 0 → Type 0} (r : DoubleRotation ((Z : Type 0) × P Z)) (y : (Z : Type 0) × P Z)
+  : Path (Path (Path (Type 0) y.1 y.1) refl refl) (λ i k → Fibre r y (third i k))
+      (λ i k → (moving (λ i j k → family-over (double-twist r) (third i j k)) y i k).1)
+fixed-ends n i k => (transp (λ l → family-over (double-twist r) (third i k l)) (n ∧ (i ∨ ~ i ∨ k ∨ ~ k)) y).1
+
+fibres-twist {P : Type 0 → Type 0} (r : DoubleRotation ((Z : Type 0) × P Z)) (y : (Z : Type 0) × P Z)
+  (t : Rotation y.1)
+  (h : Path (Path (Path (Type 0) y.1 y.1) refl refl) (λ i k → (r y i k).1) (twist t))
+  : Path (Path (Path (Type 0) y.1 y.1) refl refl) (λ i k → Fibre r y (third i k)) (twist t ⁻¹)
+fibres-twist => fixed-ends r y ∙ (λ n i k → (moved-along r y n i k).1) ∙ (λ n i k → h n (~ i) k)
+
+-- A loop whose fibres twist moves each point as the rotation does.
+spun {A : Type ℓ} {a : A} (P : A → Type ℓ') (q : Path (a ≡ a) refl refl) (t : Rotation (P a))
+  (w : Path (Path (P a ≡ P a) refl refl) (λ i k → P (q i k)) (twist t ⁻¹)) (z : P a)
+  : moved-by P q z ≡ t z
+spun =>
+  (λ n i → transp (λ k → w n i k) (i ∨ ~ i) z)
+    ∙ rotation-from t (λ i → transp (λ k → twist t (~ i) k) (i ∨ ~ i) z) (twist-undoes t z)
+
+-- A sphere is not trivial if it can be told from `refl` in a fibre.
+told-apart {A : Type ℓ} {a : A} (P : A → Type ℓ') (q : Path (a ≡ a) refl refl) (t : Rotation (P a))
+  (w : Path (Path (P a ≡ P a) refl refl) (λ i k → P (q i k)) (twist t ⁻¹))
+  (z : P a)
+  (read : Path (subst P (refl {A} {a}) z ≡ subst P (refl {A} {a}) z) refl refl → Bool)
+  (one : read (sphere (turned-twice t (subst P refl z))) ≡ true)
+  (zero : read refl ≡ false)
+  : el (sphere (turned-twice (after q) (refl {A} {a}))) ≢ el (refl {Path (a ≡ a) refl refl} {refl})
+told-apart => λ e →
+  true-is-not-false
+    (one ⁻¹
+       ∙ ap read (sphere-moves P q t (spun P q t w) z) ⁻¹
+       ∙ ap
+           (set-rec isSet-Bool
+              (λ (p : Path (Path (a ≡ a) refl refl) refl refl) → read (λ i j → subst P (p i j) z)))
+           e
+       ∙ zero)
+
+read-sign : Path (Path Signed-circle (base , dot point2) (base , dot point2)) refl refl → Bool
+read-sign q => read-plane (λ i j → (q i j).2)
+
+refl-reads : read-sign refl ≡ false
+refl-reads => refl
+
+-- So the fourth homotopy group of the 3-sphere is not trivial.
+fourth-is-not-trivial : el fourth ≢ el (refl {Path (Path (north {S²} ≡ north) refl refl) refl refl} {refl})
+fourth-is-not-trivial =>
+  told-apart (Fibre double-turn signed-circle) third signed-turn (fibres-twist double-turn signed-circle signed-turn refl)
+    (base , dot point2) read-sign turn-reads refl-reads

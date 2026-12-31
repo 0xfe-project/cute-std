@@ -1,0 +1,110 @@
+open import Builtin.Path
+open import Builtin.Equiv
+open import Builtin.HLevel
+open import Cute.HITs.Suspension
+open import Cute.HITs.Pushout
+
+-- Transport forwards and backwards along a line of types, and proofs that they are inverse to each other
+return {X Y : Type ℓ} (p : X ≡ Y) (y : Y) : X
+return => transp (λ i → p (~ i)) 0 y
+
+forth {X Y : Type ℓ} (p : X ≡ Y) (x : X) : PathP (p ◌) x (transport p x)
+forth i => transp (λ j → p (i ∧ j)) (~ i) x
+
+back {X Y : Type ℓ} (p : X ≡ Y) : PathP (p ◌ → X) (λ x → x) (return p)
+back i u => transp (λ j → p (i ∧ ~ j)) (~ i) u
+
+forth-return {X Y : Type ℓ} (p : X ≡ Y) (y : Y) : transport p (return p y) ≡ y
+forth-return k => transp (λ j → p (k ∨ j)) k (transp (λ j → p (k ∨ ~ j)) k y)
+
+return-forth {X Y : Type ℓ} (p : X ≡ Y) (x : X) : return p (transport p x) ≡ x
+return-forth k => transp (λ j → p (~ j ∧ ~ k)) k (transp (λ j → p (j ∧ ~ k)) k x)
+
+forth-back {X Y : Type ℓ} (p : X ≡ Y)
+  : PathP (λ i → (u : p i) → forth p (back p i u) i ≡ u) (λ x → refl) (forth-return p)
+forth-back i u k => transp (λ j → p (i ∧ (k ∨ j))) (~ i ∨ k) (transp (λ j → p (i ∧ (k ∨ ~ j))) (~ i ∨ k) u)
+
+back-forth {X Y : Type ℓ} (p : X ≡ Y) (x : X)
+  : PathP (λ i → back p i (forth p x i) ≡ x) refl (return-forth p x)
+back-forth i k =>
+  transp (λ j → p (i ∧ ~ j ∧ ~ k)) (~ i ∨ k) (transp (λ j → p (i ∧ j ∧ ~ k)) (~ i ∨ k) x)
+
+Triangle {X Y : Type ℓ} (p : X ≡ Y) : Type ℓ
+Triangle =>
+  (x : X)
+    → PathP (λ m → transport p (return-forth p x m) ≡ transport p x)
+        (forth-return p (transport p x))
+        refl
+
+triangle-refl {X : Type ℓ} : Triangle (refl {_} {X})
+triangle-refl x m k <= box n
+  k = 0 ↦ transp (λ _ → X) (~ n) (transp (λ _ → X) (m ∨ ~ n) (transp (λ _ → X) (m ∨ ~ n) x))
+  m = 0 ↦ transp (λ _ → X) (k ∨ ~ n) (transp (λ _ → X) (k ∨ ~ n) (transp (λ _ → X) (~ n) x))
+  m = 1 ↦ transp (λ _ → X) (~ n) x
+  k = 1 ↦ transp (λ _ → X) (~ n) x
+  ────────────────────────────────────────────────────────────
+  x
+
+triangle {X Y : Type ℓ} (p : X ≡ Y) : Triangle p
+triangle => transp (λ i → Triangle {X} {p i} (λ j → p (i ∧ j))) 0 triangle-refl
+
+-- The total space of a family over a suspension: its two end fibres, glued along the meridians
+along {A : Type ℓ} (P : Susp A → Type ℓ') (a : A) : P north ≡ P south
+along i => P (merid a i)
+
+carried {A : Type ℓ} (P : Susp A → Type ℓ') : A × P north → P south
+carried s => transport (along P s.1) s.2
+
+Glued {A : Type ℓ} (P : Susp A → Type ℓ') : Type (ℓ ⊔ ℓ')
+Glued => Pushout {A × P north} {P north} {P south} (◌.2) (carried P)
+
+glue-pairs {A : Type ℓ} (P : Susp A → Type ℓ') : (x : Susp A) → P x → Glued P
+glue-pairs x <= elim x
+  north => λ x → inl x
+  south => λ y → inr y
+  (merid a i) u <= box k
+    i = 0 ↦ inl u
+    i = 1 ↦ inr (forth-return (along P a) u k)
+    ──────────────────────────────────────────
+    push-path (a , back (along P a) i u) i
+
+pairs {A : Type ℓ} (P : Susp A → Type ℓ') : Glued P → (x : Susp A) × P x
+pairs g <= elim g
+  (inl x) => (north , x)
+  (inr y) => (south , y)
+  (push-path s i) => (merid s.1 i , forth (along P s.1) s.2 i)
+
+glue-of-pairs {A : Type ℓ} (P : Susp A → Type ℓ')
+  : (g : Glued P) → glue-pairs P (pairs P g).1 (pairs P g).2 ≡ g
+glue-of-pairs g <= elim g
+  (inl x) => refl
+  (inr y) => refl
+  (push-path s i) m <= box k
+    i = 0 ↦ inl s.2
+    i = 1 ↦ inr (triangle (along P s.1) s.2 m k)
+    m = 1 ↦ push-path s i
+    ────────────────────────────────────────────────────
+    push-path (s.1 , back-forth (along P s.1) s.2 i m) i
+
+pairs-of-glue {A : Type ℓ} (P : Susp A → Type ℓ')
+  : (x : Susp A) (u : P x) → pairs P (glue-pairs P x u) ≡ (x , u)
+pairs-of-glue x <= elim x
+  north => λ u → refl
+  south => λ u → refl
+  (merid a i) u m <= box k
+    i = 0 ↦ (north , u)
+    i = 1 ↦ (south , forth-return (along P a) u (k ∨ m))
+    m = 0 ↦
+      pairs P
+        (hfill (λ k → [ i = 0 ↦ inl u | i = 1 ↦ inr (forth-return (along P a) u k) ])
+           (push-path (a , back (along P a) i u) i)
+           k)
+    m = 1 ↦ (merid a i , u)
+    ────────────────────────────────────────────────────────────
+    (merid a i , forth-back (along P a) i u m)
+
+flattening {A : Type ℓ} (P : Susp A → Type ℓ') : Glued P ≡ ((x : Susp A) × P x)
+flattening =>
+  isoToPath (pairs P) (λ s → glue-pairs P s.1 s.2)
+    (λ s → pairs-of-glue P s.1 s.2)
+    (glue-of-pairs P)

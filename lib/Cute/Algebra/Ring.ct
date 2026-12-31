@@ -1,0 +1,90 @@
+open import Builtin.Path
+open import Cute.Algebra.Monoid
+open import Cute.Algebra.Group
+open import Cute.Reasoning.Path
+
+-- An abelian group and a monoid on the same elements, whose operation
+-- distributes over that of the group.
+record Ring ℓ : Type (ℓ + 1) where
+  left ◌+◌ stronger than ◌≡◌
+  left ◌*◌ stronger than ◌+◌ ◌≡◌
+  include AbelianGroup
+    renaming [ .◌·◌ => ◌+◌ , .unit => zero , .assoc => plus-assoc , .unit-left => zero-plus
+      , .unit-right => plus-zero , .inverses => negatives , .commutes => plus-commutes ]
+    as additive
+  include Monoid with [ .Element => Element , .isSet-Element => isSet-Element ]
+    renaming [ .◌·◌ => ◌*◌ , .unit => one , .assoc => times-assoc , .unit-left => one-times
+      , .unit-right => times-one ]
+    as multiplicative
+  distribute-left : (x y z : Element) → x * (y + z) ≡ x * y + x * z
+  distribute-right : (x y z : Element) → (x + y) * z ≡ x * z + y * z
+
+-- A ring with commutative multiplication.
+record CommutativeRing ℓ : Type (ℓ + 1) where
+  include Ring as ring
+  commutes : Commutative ring.multiplicative
+
+additive (R : Ring ℓ) : Group ℓ
+additive => R.additive.group
+
+-- The operations of a ring, to be opened where `x + y` should mean addition in that ring.
+namespace Arithmetic where
+  Number (R : Ring ℓ) : Type ℓ
+  Number => Element (additive R).monoid
+
+  ◌+◌ {R : Ring ℓ} (x y : Number R) : Number R
+  ◌+◌ => R.◌+◌ x y
+
+  -◌ {R : Ring ℓ} (x : Number R) : Number R
+  -◌ => inverse {additive R} x
+
+  ◌*◌ {R : Ring ℓ} (x y : Number R) : Number R
+  ◌*◌ => R.◌*◌ x y
+
+  left ◌+◌ stronger than ◌≡◌ ◌∙◌
+  left ◌*◌ stronger than ◌+◌ ◌≡◌ ◌∙◌
+  right -◌ stronger than ◌+◌ ◌*◌ ◌≡◌ ◌∙◌
+
+open Arithmetic
+
+add-commutes {R : Ring ℓ} (x y : Number R) : x + y ≡ y + x
+add-commutes => R.plus-commutes x y
+
+distribute-left {R : Ring ℓ} (x y z : Number R) : x * (y + z) ≡ x * y + x * z
+distribute-left => R.distribute-left x y z
+
+distribute-right {R : Ring ℓ} (x y z : Number R) : (x + y) * z ≡ x * z + y * z
+distribute-right => R.distribute-right x y z
+
+times-zero {R : Ring ℓ} (x : Number R) : x * R.zero ≡ R.zero
+times-zero =>
+  cancel-left {additive R} (x * R.zero)
+    (distribute-left x R.zero R.zero ⁻¹
+      ∙ ap (x *◌) (R.zero-plus R.zero)
+      ∙ R.plus-zero (x * R.zero) ⁻¹)
+
+zero-times {R : Ring ℓ} (x : Number R) : R.zero * x ≡ R.zero
+zero-times =>
+  cancel-left {additive R} (R.zero * x)
+    (distribute-right R.zero R.zero x ⁻¹
+      ∙ ap (◌* x) (R.zero-plus R.zero)
+      ∙ R.plus-zero (R.zero * x) ⁻¹)
+
+times-negative {R : Ring ℓ} (x y : Number R) : x * - y ≡ - (x * y)
+times-negative =>
+  inverse-unique {(additive R).monoid}
+    (distribute-left x (- y) y ⁻¹ ∙ ap (x *◌) (inverse-left {additive R} y) ∙ times-zero x)
+    (inverse-right {additive R} (x * y))
+
+negative-times {R : Ring ℓ} (x y : Number R) : - x * y ≡ - (x * y)
+negative-times =>
+  inverse-unique {(additive R).monoid}
+    (distribute-right (- x) x y ⁻¹ ∙ ap (◌* y) (inverse-left {additive R} x) ∙ zero-times y)
+    (inverse-right {additive R} (x * y))
+
+negative-times-negative {R : Ring ℓ} (x y : Number R) : - x * - y ≡ x * y
+negative-times-negative =>
+  - x * - y   ≡⟨ negative-times x (- y) ⟩
+  - (x * - y) ≡⟨ ap -◌ (times-negative x y) ⟩
+  - - (x * y) ≡⟨ inverse-inverse {additive R} (x * y) ⟩
+  x * y       ∎

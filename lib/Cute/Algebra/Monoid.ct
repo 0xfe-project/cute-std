@@ -1,0 +1,82 @@
+open import Builtin.Path
+open import Builtin.HLevel
+open import Cute.Reasoning.Path
+
+left ◌·◌ stronger than ◌≡◌ ◌∙◌
+
+-- A set with an associative operation and a unit.
+record Monoid ℓ : Type (ℓ + 1) where
+  left ◌·◌ stronger than ◌≡◌
+  Element : Type ℓ
+  isSet-Element : isSet Element
+  ◌·◌ : Element → Element → Element
+  unit : Element
+  assoc : (x y z : Element) → x · y · z ≡ x · (y · z)
+  unit-left : (x : Element) → unit · x ≡ x
+  unit-right : (x : Element) → x · unit ≡ x
+
+Element (M : Monoid ℓ) : Type ℓ
+Element => M.Element
+
+isSet-Element (M : Monoid ℓ) : isSet (Element M)
+isSet-Element => M.isSet-Element
+
+◌·◌ {M : Monoid ℓ} (x y : Element M) : Element M
+◌·◌ => M.◌·◌ x y
+
+unit (M : Monoid ℓ) : Element M
+unit => M.unit
+
+assoc {M : Monoid ℓ} (x y z : Element M) : x · y · z ≡ x · (y · z)
+assoc => M.assoc x y z
+
+unit-left {M : Monoid ℓ} (x : Element M) : unit M · x ≡ x
+unit-left => M.unit-left x
+
+unit-right {M : Monoid ℓ} (x : Element M) : x · unit M ≡ x
+unit-right => M.unit-right x
+
+-- An element that leaves every element unchanged when multiplied on the left is the unit.
+unit-unique {M : Monoid ℓ} (e : Element M) (p : (x : Element M) → e · x ≡ x) : e ≡ unit M
+unit-unique => unit-right e ⁻¹ ∙ p (unit M)
+
+-- A left inverse and a right inverse of `x` are equal.
+inverse-unique {M : Monoid ℓ} {x y z : Element M} (p : y · x ≡ unit M)
+  (q : x · z ≡ unit M)
+  : y ≡ z
+inverse-unique =>
+  y           ≡⟨ unit-right y ⁻¹ ⟩
+  y · unit M  ≡⟨ ap (y ·◌) q ⁻¹ ⟩
+  y · (x · z) ≡⟨ assoc y x z ⁻¹ ⟩
+  y · x · z   ≡⟨ ap (◌· z) p ⟩
+  unit M · z  ≡⟨ unit-left z ⟩
+  z           ∎
+
+-- A two-sided inverse of `x`.
+record Inverse ℓ {M : Monoid ℓ} (x : Element M) : Type ℓ where
+  element : Element M
+  on-left : element · x ≡ unit M
+  on-right : x · element ≡ unit M
+
+-- Having an inverse is a property of an element, not additional structure.
+isProp-Inverse {M : Monoid ℓ} (x : Element M) : isProp (Inverse x)
+isProp-Inverse u v i <= split
+  u v i .element => same i
+  u v i .on-left =>
+    isProp-over {Element M} {λ y → y · x ≡ unit M} (λ y → isSet-Element M _ _) same u.on-left
+      v.on-left i
+  u v i .on-right =>
+    isProp-over {Element M} {λ y → x · y ≡ unit M} (λ y → isSet-Element M _ _) same u.on-right
+      v.on-right i
+  where
+    same : u.element ≡ v.element
+    same => inverse-unique u.on-left v.on-right
+
+Inverses (M : Monoid ℓ) : Type ℓ
+Inverses => (x : Element M) → Inverse x
+
+isProp-Inverses (M : Monoid ℓ) : isProp (Inverses M)
+isProp-Inverses => isProp-pi isProp-Inverse
+
+Commutative (M : Monoid ℓ) : Type ℓ
+Commutative => (x y : Element M) → x · y ≡ y · x

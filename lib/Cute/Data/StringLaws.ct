@@ -1,0 +1,47 @@
+open import Builtin.Path
+open import Builtin.HLevel
+open import Builtin.Nat
+open import Builtin.Bool
+open import Builtin.List renaming (◌++◌ to ◌followed-by◌)
+open import Builtin.Order
+open import Builtin.Discrete
+open import Builtin.Rune
+open import Builtin.String
+open import Cute.Data.Utf8Laws
+
+open String
+
+string-≟-path : (s t : String) → isTrue (s ≟ t) → s ≡ t
+string-≟-path (packed m) (packed n) p => ap packed (eqNat-path m n p)
+
+string-≟-refl : (s : String) → isTrue (s ≟ s)
+string-≟-refl (packed n) => eqNat-refl n
+
+isSet-String : isSet String
+isSet-String => hedberg (discrete-by ◌≟◌ string-≟-path string-≟-refl)
+
+-- Converting runes to a string and back gives the same runes.
+runes-from-runes (cs : List Rune) : runes (from-runes cs) ≡ cs
+runes-from-runes => runes-of-runes cs
+
+-- The converse holds for strings that are valid UTF-8.
+from-runes-runes (s : String) (p : isTrue (valid s)) : from-runes (runes s) ≡ s
+from-runes-runes => string-≟-path (from-runes (runes s)) s p
+
+valid-from-runes (cs : List Rune) : isTrue (valid (from-runes cs))
+valid-from-runes =>
+  subst (λ ds → isTrue (from-runes ds ≟ from-runes cs)) (runes-from-runes cs ⁻¹)
+    (string-≟-refl (from-runes cs))
+
+empty-++ : (s : String) → "" ++ s ≡ s
+empty-++ (packed n) => refl
+
+++-empty : (s : String) → s ++ "" ≡ s
+++-empty (packed n) => ap packed (before-nothing n)
+
+++-assoc : (s t u : String) → (s ++ t) ++ u ≡ s ++ (t ++ u)
+++-assoc (packed a) (packed b) (packed c) => ap packed (before-assoc a b c)
+
+-- The string of two lists of runes appended is the two strings joined.
+from-runes-++ (rs ss : List Rune) : from-runes (rs followed-by ss) ≡ from-runes rs ++ from-runes ss
+from-runes-++ => ap packed (of-runes-append rs ss)

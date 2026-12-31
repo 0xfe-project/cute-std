@@ -1,0 +1,480 @@
+open import Builtin.Path
+open import Builtin.Nat
+open import Builtin.Int
+open import Builtin.Integer
+open import Cute.Data.IntegerLaws
+open import Builtin.Order
+open import Builtin.Bool
+open import Builtin.Empty
+open import Builtin.Unit
+open import Builtin.Sum
+open import Builtin.If
+open import Builtin.List
+open import Builtin.Maybe
+open import Builtin.String using (String)
+open import Cute.Reasoning.Linear.Checking
+open import Cute.Reasoning.Linear.Searching
+open import Cute.Reasoning.Linear.Stating
+open import Cute.Reasoning.Linear.Reading
+open import Cute.Reasoning.Linear.Placing
+open import Builtin.Refusal
+
+open ℤ
+
+test-covered (ds : List Number) : Test → Bool
+test-covered t <= elim t
+  (test-at-most a b) => covers ds a ∧ covers ds b
+  (test-below a b) => covers ds a ∧ covers ds b
+  (test-equal a b) => covers ds a ∧ covers ds b
+  (count-at-most c d) => covers-count ds c ∧ covers-count ds d
+  (count-equal c d) => covers-count ds c ∧ covers-count ds d
+  (denied t) => test-covered ds t
+  (both-hold t u) => test-covered ds t ∧ test-covered ds u
+  holds => true
+  fails => true
+
+covered (ds : List Number) : Claim → Bool
+covered p <= elim p
+  no-claim => true
+  (number-at-most a b) => covers ds a ∧ covers ds b
+  (number-below a b) => covers ds a ∧ covers ds b
+  (number-same a b) => covers ds a ∧ covers ds b
+  (count-same c d) => covers-count ds c ∧ covers-count ds d
+  (true-that t) => test-covered ds t
+  (claims p q) => covered ds p ∧ covered ds q
+  never => true
+
+-- What it means for a test to have the given result. `otherwise` is used when
+-- that is not a statement about numbers.
+test-stated (ds : List Number) (otherwise : Statement) : Test → Bool → Statement
+test-stated t b <= elim t b
+  (test-at-most x y) true => at-most (line ds x) (line ds y)
+  (test-at-most x y) false => below (line ds y) (line ds x)
+  (test-below x y) true => below (line ds x) (line ds y)
+  (test-below x y) false => not-below (line ds x) (line ds y)
+  (test-equal x y) true => equal (line ds x) (line ds y)
+  (test-equal x y) false => different (line ds x) (line ds y)
+  (count-at-most c d) true => at-most (line-count ds c) (line-count ds d)
+  (count-at-most c d) false => below (line-count ds d) (line-count ds c)
+  (count-equal c d) true => equal (line-count ds c) (line-count ds d)
+  (count-equal c d) false => different (line-count ds c) (line-count ds d)
+  (denied t) true => test-stated ds otherwise t false
+  (denied t) false => test-stated ds otherwise t true
+  (both-hold t u) true => both (test-stated ds otherwise t true) (test-stated ds otherwise u true)
+  (both-hold t u) false => otherwise
+  holds true => nothing
+  holds false => otherwise
+  fails true => otherwise
+  fails false => nothing
+
+stated (ds : List Number) (otherwise : Statement) : Claim → Statement
+stated p <= elim p
+  no-claim => nothing
+  (number-at-most x y) => at-most (line ds x) (line ds y)
+  (number-below x y) => below (line ds x) (line ds y)
+  (number-same x y) => same (line ds x) (line ds y)
+  (count-same c d) => same (line-count ds c) (line-count ds d)
+  (true-that t) => test-stated ds otherwise t true
+  (claims p q) => both (stated ds otherwise p) (stated ds otherwise q)
+  never => otherwise
+
+-- The test has the given result.
+Comes-out (b c : Bool) : Type 0
+Comes-out => isTrue (if b then c else not c)
+
+number-line (ns : List ℕ) (is : List ℤ) (ds : List Number)
+  : (a : Number) → isTrue (covers ds a) → mean (value-list ns is ds) (line ds a) ≡ number-of ns is a
+number-line => line-right ns is ds
+
+count-line (ns : List ℕ) (is : List ℤ) (ds : List Number)
+  : (c : Count) → isTrue (covers-count ds c) → mean (value-list ns is ds) (line-count ds c) ≡ pos (count-of ns c)
+count-line => line-count-right ns is ds
+
+test-fact (ns : List ℕ) (is : List ℤ) (ds : List Number)
+  : (t : Test) (b : Bool) → isTrue (test-covered ds t) → Comes-out b (test-of ns is t)
+    → meaning (value-list ns is ds) (test-stated ds nothing t b)
+test-fact t b ok h <= elim t b
+  (test-at-most x y) true ok h =>
+    transport (λ i → number-line ns is ds x (and-left ok) (~ i) ≤ number-line ns is ds y (and-right ok) (~ i)) h
+  (test-at-most x y) false ok h =>
+    transport (λ i → number-line ns is ds y (and-right ok) (~ i) < number-line ns is ds x (and-left ok) (~ i)) h
+  (test-below x y) true ok h =>
+    transport (λ i → number-line ns is ds x (and-left ok) (~ i) < number-line ns is ds y (and-right ok) (~ i)) h
+  (test-below x y) false ok h =>
+    transport (λ i → isTrue (not (number-line ns is ds x (and-left ok) (~ i) <? number-line ns is ds y (and-right ok) (~ i)))) h
+  (test-equal x y) true ok h =>
+    transport (λ i → isTrue (number-line ns is ds x (and-left ok) (~ i) ≟ number-line ns is ds y (and-right ok) (~ i))) h
+  (test-equal x y) false ok h =>
+    transport (λ i → isTrue (not (number-line ns is ds x (and-left ok) (~ i) ≟ number-line ns is ds y (and-right ok) (~ i)))) h
+  (count-at-most x y) true ok h =>
+    transport (λ i → count-line ns is ds x (and-left ok) (~ i) ≤ count-line ns is ds y (and-right ok) (~ i)) h
+  (count-at-most x y) false ok h =>
+    transport (λ i → count-line ns is ds y (and-right ok) (~ i) < count-line ns is ds x (and-left ok) (~ i)) h
+  (count-equal x y) true ok h =>
+    transport (λ i → isTrue (count-line ns is ds x (and-left ok) (~ i) ≟ count-line ns is ds y (and-right ok) (~ i))) h
+  (count-equal x y) false ok h =>
+    transport (λ i → isTrue (not (count-line ns is ds x (and-left ok) (~ i) ≟ count-line ns is ds y (and-right ok) (~ i)))) h
+  (denied t) true ok h => test-fact ns is ds t false ok h
+  (denied t) false ok h => test-fact ns is ds t true ok (subst isTrue (notnot (test-of ns is t)) h)
+  (both-hold t u) true ok h =>
+    (test-fact ns is ds t true (and-left ok) (and-left h) , test-fact ns is ds u true (and-right ok) (and-right h))
+  (both-hold t u) false ok h => ⋆
+  holds true ok h => ⋆
+  holds false ok h => ⋆
+  fails true ok h => ⋆
+  fails false ok h => ⋆
+
+fact (ns : List ℕ) (is : List ℤ) (ds : List Number)
+  : (p : Claim) → isTrue (covered ds p) → claim ns is p → meaning (value-list ns is ds) (stated ds nothing p)
+fact p ok h <= elim p
+  no-claim ok h => ⋆
+  (number-at-most x y) ok h => test-fact ns is ds (test-at-most x y) true ok h
+  (number-below x y) ok h => test-fact ns is ds (test-below x y) true ok h
+  (number-same x y) ok h =>
+    number-line ns is ds x (and-left ok) ∙ h ∙ number-line ns is ds y (and-right ok) ⁻¹
+  (count-same c d) ok h =>
+    count-line ns is ds c (and-left ok) ∙ ap pos h ∙ count-line ns is ds d (and-right ok) ⁻¹
+  (true-that t) ok h => test-fact ns is ds t true ok h
+  (claims p q) ok h => (fact ns is ds p (and-left ok) h.1 , fact ns is ds q (and-right ok) h.2)
+  never ok h => ⋆
+
+impossible-one : Statement
+impossible-one => below (constant 0) (constant 0)
+
+test-goal (ns : List ℕ) (is : List ℤ) (ds : List Number)
+  : (t : Test) (b : Bool) → isTrue (test-covered ds t)
+    → meaning (value-list ns is ds) (test-stated ds impossible-one t b) → Comes-out b (test-of ns is t)
+test-goal t b ok h <= elim t b
+  (test-at-most x y) true ok h =>
+    transport (λ i → number-line ns is ds x (and-left ok) i ≤ number-line ns is ds y (and-right ok) i) h
+  (test-at-most x y) false ok h =>
+    transport (λ i → number-line ns is ds y (and-right ok) i < number-line ns is ds x (and-left ok) i) h
+  (test-below x y) true ok h =>
+    transport (λ i → number-line ns is ds x (and-left ok) i < number-line ns is ds y (and-right ok) i) h
+  (test-below x y) false ok h =>
+    transport (λ i → isTrue (not (number-line ns is ds x (and-left ok) i <? number-line ns is ds y (and-right ok) i))) h
+  (test-equal x y) true ok h =>
+    transport (λ i → isTrue (number-line ns is ds x (and-left ok) i ≟ number-line ns is ds y (and-right ok) i)) h
+  (test-equal x y) false ok h =>
+    transport (λ i → isTrue (not (number-line ns is ds x (and-left ok) i ≟ number-line ns is ds y (and-right ok) i))) h
+  (count-at-most x y) true ok h =>
+    transport (λ i → count-line ns is ds x (and-left ok) i ≤ count-line ns is ds y (and-right ok) i) h
+  (count-at-most x y) false ok h =>
+    transport (λ i → count-line ns is ds y (and-right ok) i < count-line ns is ds x (and-left ok) i) h
+  (count-equal x y) true ok h =>
+    transport (λ i → isTrue (count-line ns is ds x (and-left ok) i ≟ count-line ns is ds y (and-right ok) i)) h
+  (count-equal x y) false ok h =>
+    transport (λ i → isTrue (not (count-line ns is ds x (and-left ok) i ≟ count-line ns is ds y (and-right ok) i))) h
+  (denied t) true ok h => test-goal ns is ds t false ok h
+  (denied t) false ok h => subst isTrue (notnot (test-of ns is t) ⁻¹) (test-goal ns is ds t true ok h)
+  (both-hold t u) true ok h =>
+    isTrue-and (test-goal ns is ds t true (and-left ok) h.1) (test-goal ns is ds u true (and-right ok) h.2)
+  (both-hold t u) false ok h => absurd h
+  holds true ok h => ⋆
+  holds false ok h => absurd h
+  fails true ok h => absurd h
+  fails false ok h => ⋆
+
+goal (ns : List ℕ) (is : List ℤ) (ds : List Number)
+  : (p : Claim) → isTrue (covered ds p) → meaning (value-list ns is ds) (stated ds impossible-one p) → claim ns is p
+goal p ok h <= elim p
+  no-claim ok h => ⋆
+  (number-at-most x y) ok h => test-goal ns is ds (test-at-most x y) true ok h
+  (number-below x y) ok h => test-goal ns is ds (test-below x y) true ok h
+  (number-same x y) ok h =>
+    number-line ns is ds x (and-left ok) ⁻¹ ∙ h ∙ number-line ns is ds y (and-right ok)
+  (count-same c d) ok h =>
+    ap magnitude (count-line ns is ds c (and-left ok) ⁻¹ ∙ h ∙ count-line ns is ds d (and-right ok))
+  (true-that t) ok h => test-goal ns is ds t true ok h
+  (claims p q) ok h => (goal ns is ds p (and-left ok) h.1 , goal ns is ds q (and-right ok) h.2)
+  never ok h => absurd h
+
+adding (a : Number) (ds : List Number) : List Number
+adding => if placed ds a then ds else (a ∷ ds)
+
+count-atoms : Count → List Number → List Number
+count-atoms c ds <= elim c
+  (exactly n) ds => ds
+  (next c) ds => count-atoms c ds
+  (together c d) ds => count-atoms c (count-atoms d ds)
+  (times n c) ds => count-atoms c ds
+  (times-by c n) ds => count-atoms c ds
+  (share c n) ds =>
+    adding (quotient (count c) (pos n)) (adding (remainder (count c) (pos n)) (count-atoms c ds))
+  (rest c n) ds =>
+    adding (quotient (count c) (pos n)) (adding (remainder (count c) (pos n)) (count-atoms c ds))
+  (counted k) ds => adding (count (counted k)) ds
+
+-- Collects the parts of a number that are not sums, inner ones before outer ones, from the end.
+atoms : Number → List Number → List Number
+atoms a ds <= elim a
+  (count c) ds => count-atoms c ds
+  (below-zero c) ds => count-atoms c ds
+  (plus a b) ds => atoms a (atoms b ds)
+  (minus a b) ds => atoms a (atoms b ds)
+  (negated a) ds => atoms a ds
+  (scale x a) ds => atoms a ds
+  (scale-by a x) ds => atoms a ds
+  (quotient a x) ds => adding (quotient a x) (adding (remainder a x) (atoms a ds))
+  (remainder a x) ds => adding (quotient a x) (adding (remainder a x) (atoms a ds))
+  (cut-quotient a x) ds => adding (cut-quotient a x) (adding (cut-remainder a x) (atoms a ds))
+  (cut-remainder a x) ds => adding (cut-quotient a x) (adding (cut-remainder a x) (atoms a ds))
+  (unknown k) ds => adding (unknown k) ds
+
+test-atoms : Test → List Number → List Number
+test-atoms t ds <= elim t
+  (test-at-most a b) ds => atoms a (atoms b ds)
+  (test-below a b) ds => atoms a (atoms b ds)
+  (test-equal a b) ds => atoms a (atoms b ds)
+  (count-at-most c d) ds => count-atoms c (count-atoms d ds)
+  (count-equal c d) ds => count-atoms c (count-atoms d ds)
+  (denied t) ds => test-atoms t ds
+  (both-hold t u) ds => test-atoms t (test-atoms u ds)
+  holds ds => ds
+  fails ds => ds
+
+claim-atoms : Claim → List Number → List Number
+claim-atoms p ds <= elim p
+  no-claim ds => ds
+  (number-at-most a b) ds => atoms a (atoms b ds)
+  (number-below a b) ds => atoms a (atoms b ds)
+  (number-same a b) ds => atoms a (atoms b ds)
+  (count-same c d) ds => count-atoms c (count-atoms d ds)
+  (true-that t) ds => test-atoms t ds
+  (claims p q) ds => claim-atoms p (claim-atoms q ds)
+  never ds => ds
+
+with-claim (ds : List Number) (p : Claim) (fs : List Fact) : List Fact
+with-claim => if covered ds p then known (stated ds nothing p) fs else fs
+
+with-claim-true (ns : List ℕ) (is : List ℤ) (ds : List Number) (p : Claim) (fs : List Fact)
+  (h : claim ns is p) (all : All (value-list ns is ds) fs)
+  : All (value-list ns is ds) (with-claim ds p fs)
+with-claim-true =>
+  by-cases (All (value-list ns is ds)) (covered ds p)
+    (λ ok → known-true (value-list ns is ds) (stated ds nothing p) fs (fact ns is ds p ok h) all)
+    (λ _ → all)
+
+-- Whether the facts prove a claim.
+settled-by (ds : List Number) (fs : List Fact) (p : Claim) : Bool
+settled-by => covered ds p ∧ settles fs (stated ds impossible-one p)
+
+settled-by-true (ns : List ℕ) (is : List ℤ) (ds : List Number) (fs : List Fact)
+  (all : All (value-list ns is ds) fs) (p : Claim) (ok : isTrue (settled-by ds fs p))
+  : claim ns is p
+settled-by-true =>
+  goal ns is ds p (and-left ok)
+    (settled (value-list ns is ds) fs all (stated ds impossible-one p) (and-right ok))
+
+-- What is known about an atom without being given, based on the facts so far.
+Lore : Type 0
+Lore => List Number → Number → List Fact → Claim
+
+True-lore (lore : Lore) : Type 0
+True-lore =>
+  (ns : List ℕ) (is : List ℤ) (ds : List Number) (fs : List Fact) → All (value-list ns is ds) fs
+    → (a : Number) → claim ns is (lore ds a fs)
+
+told-of (lore : Lore) (ds : List Number) (fs : List Fact) : List Number → List Fact
+told-of as <= elim as
+  nil => fs
+  (a ∷ as) => let gs = told-of lore ds fs as in with-claim ds (lore ds a gs) gs
+
+told-of-true (lore : Lore) (true-lore : True-lore lore)
+  (ns : List ℕ) (is : List ℤ) (ds : List Number) (fs : List Fact) (all : All (value-list ns is ds) fs)
+  : (as : List Number) → All (value-list ns is ds) (told-of lore ds fs as)
+told-of-true as <= elim as
+  nil => all
+  (a ∷ as) =>
+    let gs = told-of lore ds fs as in
+    let rest = told-of-true lore true-lore ns is ds fs all as in
+    with-claim-true ns is ds (lore ds a gs) gs (true-lore ns is ds gs rest a) rest
+
+not-negative : Lore
+not-negative ds a fs <= elim a
+  ds (count c) fs => number-at-most (count (exactly 0)) (count c)
+  ds (below-zero c) fs => no-claim
+  ds (plus a b) fs => no-claim
+  ds (minus a b) fs => no-claim
+  ds (negated a) fs => no-claim
+  ds (scale x a) fs => no-claim
+  ds (scale-by a x) fs => no-claim
+  ds (quotient a x) fs => no-claim
+  ds (remainder a x) fs => no-claim
+  ds (cut-quotient a x) fs => no-claim
+  ds (cut-remainder a x) fs => no-claim
+  ds (unknown k) fs => no-claim
+
+not-negative-true : True-lore not-negative
+not-negative-true ns is ds fs all a <= elim a
+  ns is ds fs all (count c) => ⋆
+  ns is ds fs all (below-zero c) => ⋆
+  ns is ds fs all (plus a b) => ⋆
+  ns is ds fs all (minus a b) => ⋆
+  ns is ds fs all (negated a) => ⋆
+  ns is ds fs all (scale x a) => ⋆
+  ns is ds fs all (scale-by a x) => ⋆
+  ns is ds fs all (quotient a x) => ⋆
+  ns is ds fs all (remainder a x) => ⋆
+  ns is ds fs all (cut-quotient a x) => ⋆
+  ns is ds fs all (cut-remainder a x) => ⋆
+  ns is ds fs all (unknown k) => ⋆
+
+one-unsettled (ds : List Number) (fs : List Fact) (p : Claim) : Maybe Claim
+one-unsettled => if settled-by ds fs p then none else some p
+
+or-else (otherwise : Maybe Claim) : Maybe Claim → Maybe Claim
+or-else m <= elim m
+  none => otherwise
+  (some p) => some p
+
+-- The first of the claims that the facts do not prove.
+unsettled (ds : List Number) (fs : List Fact) : Claim → Maybe Claim
+unsettled p <= elim p
+  no-claim => none
+  (number-at-most a b) => one-unsettled ds fs (number-at-most a b)
+  (number-below a b) => one-unsettled ds fs (number-below a b)
+  (number-same a b) => one-unsettled ds fs (number-same a b)
+  (count-same c d) => one-unsettled ds fs (count-same c d)
+  (true-that t) => one-unsettled ds fs (true-that t)
+  (claims p q) => or-else (unsettled ds fs q) (unsettled ds fs p)
+  never => one-unsettled ds fs never
+
+claim-reason : Claim → Reason
+claim-reason p <= elim p
+  no-claim => shown no-claim
+  (number-at-most a b) => shown (number-at-most a b)
+  (number-below a b) => shown (number-below a b)
+  (number-same a b) => shown (number-same a b)
+  (count-same c d) => shown (count-same c d)
+  (true-that t) => shown (true-that t)
+  (claims p q) => shown (claims p q)
+  never => words "a contradiction"
+
+given-reasons : Claim → List Reason → List Reason
+given-reasons p after <= elim p
+  no-claim after => after
+  (number-at-most a b) after => words "\n    " ∷ claim-reason (number-at-most a b) ∷ after
+  (number-below a b) after => words "\n    " ∷ claim-reason (number-below a b) ∷ after
+  (number-same a b) after => words "\n    " ∷ claim-reason (number-same a b) ∷ after
+  (count-same c d) after => words "\n    " ∷ claim-reason (count-same c d) ∷ after
+  (true-that t) after => words "\n    " ∷ claim-reason (true-that t) ∷ after
+  (claims p q) after => given-reasons p (given-reasons q after)
+  never after => words "\n    " ∷ claim-reason never ∷ after
+
+leaves-out (fs : List Fact) : Bool
+leaves-out => (Searching.refutation false fs).2 ∨ (Searching.refutation true fs).2
+
+leaves-out-for (fs : List Fact) : Statement → Bool
+leaves-out-for p <= elim p
+  (at-most a b) => leaves-out ((sum b (constant 1) , a) ∷ fs)
+  (below a b) => leaves-out ((b , a) ∷ fs)
+  (not-below a b) => leaves-out ((sum a (constant 1) , b) ∷ fs)
+  (equal a b) => leaves-out ((sum b (constant 1) , a) ∷ fs) ∨ leaves-out ((sum a (constant 1) , b) ∷ fs)
+  (different a b) => leaves-out ((a , b) ∷ (b , a) ∷ fs)
+  (same a b) => leaves-out ((sum b (constant 1) , a) ∷ fs) ∨ leaves-out ((sum a (constant 1) , b) ∷ fs)
+  (both p q) => leaves-out-for fs p ∨ leaves-out-for fs q
+  nothing => false
+
+is-nothing : Claim → Bool
+is-nothing p <= elim p
+  no-claim => true
+  (number-at-most a b) => false
+  (number-below a b) => false
+  (number-same a b) => false
+  (count-same c d) => false
+  (true-that t) => false
+  (claims p q) => is-nothing p ∧ is-nothing q
+  never => false
+
+reasons (ds : List Number) (fs : List Fact) (given missing : Claim) : List Reason
+reasons =>
+  let left-out : List Reason =
+    if leaves-out-for fs (stated ds impossible-one missing)
+    then [ words "\n  without the facts that need numbers of 300 digits or more" ]
+    else nil in
+  words "linear arithmetic cannot prove this goal\n    " ∷ claim-reason missing
+    ∷ (if is-nothing given then words "\n  and there are no given facts" else words "\n  from the given facts")
+    ∷ given-reasons given left-out
+
+Verdict (ds : List Number) (fs : List Fact) (given : Claim) : Maybe Claim → Type 0
+Verdict m <= elim m
+  none => Unit
+  (some p) => Refused (reasons ds fs given p)
+
+facts-of (lore : Lore) (ds : List Number) (given : Claim) : List Fact
+facts-of => told-of lore ds (with-claim ds given nil) ds
+
+Follows (lore : Lore) (given wanted : Claim) : Type 0
+Follows =>
+  let ds = claim-atoms wanted (claim-atoms given nil) in
+  let fs = facts-of lore ds given in
+  Verdict ds fs given (unsettled ds fs wanted)
+
+none-unsettled (ds : List Number) (fs : List Fact) (given : Claim)
+  : (m : Maybe Claim) → Verdict ds fs given m → m ≡ none
+none-unsettled m h <= elim m
+  none h => refl
+  (some p) h <= elim h
+
+is-none : Maybe Claim → Bool
+is-none m <= elim m
+  none => true
+  (some p) => false
+
+none-of-one (b : Bool) (p : Claim) (h : isTrue (is-none (if b then none else some p))) : isTrue b
+none-of-one <= elim b
+  | true => ⋆
+  | false => absurd h
+
+first-none (m n : Maybe Claim) (h : isTrue (is-none (or-else n m))) : isTrue (is-none m)
+first-none <= elim m
+  | none => ⋆
+  | (some p) => absurd h
+
+second-none (m n : Maybe Claim) (h : isTrue (is-none (or-else n m))) : isTrue (is-none n)
+second-none <= elim m
+  | none => h
+  | (some p) => absurd h
+
+one-followed (ns : List ℕ) (is : List ℤ) (ds : List Number) (fs : List Fact)
+  (all : All (value-list ns is ds) fs) (p : Claim)
+  (h : isTrue (is-none (one-unsettled ds fs p)))
+  : claim ns is p
+one-followed => settled-by-true ns is ds fs all p (none-of-one (settled-by ds fs p) p h)
+
+followed (ns : List ℕ) (is : List ℤ) (ds : List Number) (fs : List Fact)
+  (all : All (value-list ns is ds) fs)
+  : (p : Claim) → isTrue (is-none (unsettled ds fs p)) → claim ns is p
+followed p h <= elim p
+  no-claim h => ⋆
+  (number-at-most a b) h => one-followed ns is ds fs all (number-at-most a b) h
+  (number-below a b) h => one-followed ns is ds fs all (number-below a b) h
+  (number-same a b) h => one-followed ns is ds fs all (number-same a b) h
+  (count-same c d) h => one-followed ns is ds fs all (count-same c d) h
+  (true-that t) h => one-followed ns is ds fs all (true-that t) h
+  (claims p q) h =>
+    (followed ns is ds fs all p (first-none (unsettled ds fs p) (unsettled ds fs q) h)
+     , followed ns is ds fs all q (second-none (unsettled ds fs p) (unsettled ds fs q) h))
+  never h => one-followed ns is ds fs all never h
+
+-- The claim follows from the given facts and from what is known about their atoms.
+follow (lore : Lore) (true-lore : True-lore lore)
+  (ns : List ℕ) (is : List ℤ) (given wanted : Claim) (h : claim ns is given)
+  (follows : Follows lore given wanted)
+  : claim ns is wanted
+follow =>
+  let ds = claim-atoms wanted (claim-atoms given nil) in
+  let fs = facts-of lore ds given in
+  let all = told-of-true lore true-lore ns is ds (with-claim ds given nil)
+    (with-claim-true ns is ds given nil h ⋆) ds in
+  followed ns is ds fs all wanted
+    (subst (λ m → isTrue (is-none m))
+      (none-unsettled ds fs given (unsettled ds fs wanted) follows ⁻¹) ⋆)
+
+namespace Undivided where
+  -- Like `linear` in `Cute.Reasoning.Linear`, but without any knowledge of division.
+  linear {ns : List ℕ} {is : List ℤ} {given wanted : Claim} (h : claim ns is given)
+    {follows : Follows not-negative given wanted}
+    : claim ns is wanted
+  linear => follow not-negative not-negative-true ns is given wanted h follows

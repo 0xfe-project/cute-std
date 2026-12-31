@@ -1,0 +1,31 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+        with:
+          repository: 0xfe-project/cute
+          path: .cute
+      - uses: 0xfe-project/setup-heff@v1
+        with:
+          package-file: .cute/package.hf
+      - run: heff build
+        working-directory: .cute
+      - name: Give cute its own modules, but not its copy of this library
+        run: |
+          mkdir -p .cute/.heff/lib
+          cp -R .cute/lib/Builtin .cute/.heff/lib/
+      - run: .cute/.heff/bin/cute check $(find lib -name '*.ct')
+      - run: .cute/.heff/bin/cute fmt $(find lib -name '*.ct')
+      - run: git diff --exit-code

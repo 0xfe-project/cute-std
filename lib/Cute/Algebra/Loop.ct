@@ -1,0 +1,59 @@
+open import Builtin.Path
+open import Builtin.Equiv
+open import Builtin.HLevel
+open import Cute.HITs.Truncation
+open import Cute.HITs.Groupoid
+open import Cute.Theorem.EckmannHilton
+open import Cute.Algebra.Monoid
+open import Cute.Algebra.Group
+open import Cute.Algebra.Isomorphism
+
+compPath-assoc {A : Type ℓ} {a b c d : A} (p : a ≡ b) (q : b ≡ c) (r : c ≡ d)
+  : (p ∙ q) ∙ r ≡ p ∙ q ∙ r
+compPath-assoc =>
+  J {A} {c} (λ e s → (p ∙ q) ∙ s ≡ p ∙ q ∙ s)
+    (right-unit (p ∙ q) ⁻¹ ∙ ap (p ∙ ◌) (right-unit q))
+    r
+
+-- The loops at a point, with composition as the operation, if they form a set.
+loops {A : Type ℓ} (a : A) (h : isSet (a ≡ a)) : Group ℓ
+loops <= split
+  .Element => a ≡ a
+  .isSet-Element => h
+  .◌·◌ => ◌∙◌
+  .unit => refl
+  .assoc => compPath-assoc
+  .unit-left p => left-unit p ⁻¹
+  .unit-right p => right-unit p ⁻¹
+  .inverses => left-inverses ◌⁻¹ cancel
+
+set-map-both {A : Type ℓ} {B : Type ℓ'} {C : Type ℓ''} (f : A → B → C)
+  : SetTrunc A → SetTrunc B → SetTrunc C
+set-map-both => set-rec (isSet-pi (λ _ → trunc)) (λ a → set-map (f a))
+
+-- The fundamental group: the loops at a point of any space, where homotopic loops are equal.
+fundamental-group {A : Type ℓ} (a : A) : Group ℓ
+fundamental-group <= split
+  .Element => SetTrunc (a ≡ a)
+  .isSet-Element => trunc
+  .◌·◌ => set-map-both ◌∙◌
+  .unit => el refl
+  .assoc =>
+    set-prop (λ x → isProp-pi (λ y → isProp-pi (λ z → trunc _ _)))
+      (λ p → set-prop (λ y → isProp-pi (λ z → trunc _ _))
+        (λ q → set-prop (λ z → trunc _ _) (λ r → ap el (compPath-assoc p q r))))
+  .unit-left => set-prop (λ x → trunc _ _) (λ p → ap el (left-unit p ⁻¹))
+  .unit-right => set-prop (λ x → trunc _ _) (λ p → ap el (right-unit p ⁻¹))
+  .inverses =>
+    left-inverses (set-map ◌⁻¹) (set-prop (λ x → trunc _ _) (λ p → ap el (cancel p)))
+
+-- If the loops already form a set, the two groups are isomorphic.
+fundamental-group-of-loops {A : Type ℓ} (a : A) (h : isSet (a ≡ a))
+  : Isomorphism (fundamental-group a).monoid (loops a h).monoid
+fundamental-group-of-loops <= split
+  .map => set-rec h (λ p → p)
+  .preserves-unit => refl
+  .preserves-product =>
+    set-prop (λ x → isProp-pi (λ y → h _ _)) (λ p → set-prop (λ y → h _ _) (λ q → refl))
+  .is-equivalence =>
+    (isoToEquiv (set-rec h (λ p → p)) el (λ p → refl) (set-prop (λ x → trunc _ _) (λ p → refl))).is-equivalence

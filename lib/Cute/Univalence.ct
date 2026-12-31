@@ -1,0 +1,31 @@
+open import Builtin.Path
+open import Builtin.Equiv
+open import Builtin.HLevel
+
+pathToEquiv {A B : Type ℓ} (p : A ≡ B) : A ≃ B
+pathToEquiv => transp (λ i → A ≃ p i) 0 (idEquiv A)
+
+ua-id {A : Type ℓ} : ua (idEquiv A) ≡ refl {_} {A}
+ua-id j i => Glue A [ i = 0 ↦ A , idEquiv A | i = 1 ↦ A , idEquiv A | j = 1 ↦ A , idEquiv A ]
+
+ua-eta-refl {A : Type ℓ}
+  : Path (A ≡ A) (ua (pathToEquiv (refl {_} {A}))) (refl {_} {A})
+ua-eta-refl =>
+  ◌∙◌ {A ≡ A} {ua (pathToEquiv (refl {_} {A}))} {ua (idEquiv A)}
+    {refl {_} {A}}
+    (λ i → ua (transp (λ _ → A ≃ A) i (idEquiv A)))
+    ua-id
+
+ua-eta {A B : Type ℓ} (p : A ≡ B) : Path (A ≡ B) (ua (pathToEquiv p)) p
+ua-eta =>
+  transp
+    (λ i → Path (A ≡ p i) (ua (pathToEquiv {A} {p i} (λ j → p (i ∧ j)))) (λ j → p (i ∧ j)))
+    0 ua-eta-refl
+
+ua-beta {A B : Type ℓ} (e : A ≃ B) : pathToEquiv (ua e) ≡ e
+ua-beta <= unfolding ◌≃◌
+  => equiv-path (λ i a → (ap (transport (ua e)) (transportRefl a) ∙ uaBeta e a) i)
+
+-- Equality of types is equivalent to equivalence of types.
+univalence {A B : Type ℓ} : (A ≡ B) ≃ (A ≃ B)
+univalence => isoToEquiv pathToEquiv ua ua-beta ua-eta

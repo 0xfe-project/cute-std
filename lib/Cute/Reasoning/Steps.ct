@@ -1,0 +1,38 @@
+open import Builtin.Path
+
+-- A sequence of any number of steps, where `Step a b` means that one step goes from `a` to `b`.
+data Run {A : Type ℓ} (Step : A → A → Type ℓ') (a b : A) : Type (ℓ ⊔ ℓ') where
+  ended : (same : a ≡ b) → Run Step a b
+  goes-on : (c : A) (step : Step a c) (rest : Run Step c b) → Run Step a b
+
+joined {A : Type ℓ} {Step : A → A → Type ℓ'} {c : A}
+  : {a b : A} (r : Run Step a b) (s : Run Step b c) → Run Step a c
+joined r s <= elim r
+  (ended p) s => subst (λ x → Run Step x c) (p ⁻¹) s
+  (goes-on d t r) s => goes-on d t (joined r s)
+
+-- One step of a chain.
+◌⟶⟨◌⟩◌ {A : Type ℓ} {Step : A → A → Type ℓ'} (a : A) {b c : A} (step : Step a b) (rest : Run Step b c)
+  : Run Step a c
+◌⟶⟨◌⟩◌ => goes-on b step rest
+
+-- A whole sequence of steps, used inside a chain.
+◌⟶*⟨◌⟩◌ {A : Type ℓ} {Step : A → A → Type ℓ'} (a : A) {b c : A} (run : Run Step a b) (rest : Run Step b c)
+  : Run Step a c
+◌⟶*⟨◌⟩◌ => joined run rest
+
+-- The end of a chain.
+◌⟶∎ {A : Type ℓ} {Step : A → A → Type ℓ'} (a : A) : Run Step a a
+◌⟶∎ => ended refl
+
+-- Applies a function to every state in a sequence of steps.
+run-through {A : Type ℓ} {B : Type ℓ'} {Step : A → A → Type ℓ''} {Other : B → B → Type ℓ'''} (f : A → B)
+  (each : (a b : A) → Step a b → Other (f a) (f b))
+  : {a b : A} (r : Run Step a b) → Run Other (f a) (f b)
+run-through r <= elim r
+  (ended p) => ended (ap f p)
+  (goes-on d t r) => goes-on (f d) (each _ d t) (run-through f each r)
+
+left ◌⟶∎ weaker than ◌≡◌
+right ◌⟶⟨◌⟩◌ weaker than ◌≡◌ ◌⟶∎
+right ◌⟶*⟨◌⟩◌ weaker than ◌≡◌ ◌⟶∎, same as ◌⟶⟨◌⟩◌

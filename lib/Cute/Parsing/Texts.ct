@@ -1,0 +1,476 @@
+open import Builtin.Path
+open import Builtin.Nat
+open import Builtin.Bool
+open import Builtin.Empty
+open import Builtin.Unit
+open import Builtin.If
+open import Builtin.Integer
+open import Builtin.List
+open import Builtin.Rune
+open import Builtin.Order
+open import Builtin.String
+open import Cute.Data.StringLaws
+open import Builtin.Sum
+open import Cute.Parsing.Signs
+open import Cute.Parsing.Characters
+open import Cute.Parsing.Reading
+open import Cute.Parsing.Rule
+open import Cute.Parsing.Parser
+open import Cute.Parsing.Described
+open import Cute.Parsing.Checked
+open import Cute.Parsing.Around
+open import Cute.Parsing.Unambiguous
+open import Cute.Parsing.Shown
+open import Cute.Parsing.Readers
+open import Cute.Parsing.Accepted
+
+-- Some sign of the grammar has this number and this role.
+Named (l : Lexis) (n : ℕ) (r : Role) : Type 0
+Named => (x : Sign) × Member x (signs-used l) × number-of x ≡ n × role-in l x ≡ r
+
+Named-here (l : Lexis) : Maybe (ℕ × Role) → Type 0
+Named-here h <= elim h
+  none => Unit
+  (just (n , r)) => Named l n r
+
+Words-named (l : Lexis) : Words → Type 0
+Words-named w <= elim w
+  no-words => Unit
+  (branch c here before inside after) => Named-here l here × Words-named l before × Words-named l inside × Words-named l after
+
+letters-named (l : Lexis) (here : ℕ × Role) (h : Named-here l (just here)) : (cs : List Rune) → Words-named l (letters-to here cs)
+letters-named cs <= elim cs
+  nil => ⋆
+  (c ∷ cs) <= elim cs
+    (c ∷ nil) => h , ⋆ , ⋆ , ⋆
+    (c ∷ d ∷ ds) => ⋆ , ⋆ , letters-named l here h (d ∷ ds) , ⋆
+
+with-word-named (l : Lexis) (here : ℕ × Role) (k : Named-here l (just here))
+  : (ws : Words) (cs : List Rune) → Words-named l ws → Words-named l (with-word here ws cs)
+with-word-named ws cs w <= elim ws cs
+  no-words nil w => w
+  (branch d h b i a) nil w => w
+  no-words (c ∷ cs) w => letters-named l here k (c ∷ cs)
+  (branch d h b i a) (c ∷ cs) w =>
+    by-cases (Words-named l) (c Rune.≟ d)
+      (λ p →
+        by-cases (Words-named l) (is-nil cs) (λ q → k , w.2.1 , w.2.2.1 , w.2.2.2)
+          (λ q → w.1 , w.2.1 , with-word-named l here k i cs w.2.2.1 , w.2.2.2))
+      (λ p →
+        by-cases (Words-named l) (c Rune.≤? d) (λ q → w.1 , with-word-named l here k b (c ∷ cs) w.2.1 , w.2.2.1 , w.2.2.2)
+          (λ q → w.1 , w.2.1 , w.2.2.1 , with-word-named l here k a (c ∷ cs) w.2.2.2))
+
+words-named (l : Lexis) : (ts : List Sign) (ws : Words) → All-used (λ x → Member x (signs-used l)) ts → Words-named l ws
+  → Words-named l (words-of l ts ws)
+words-named ts ws u w <= elim ts
+  nil ws u w => w
+  (word t ∷ ts) ws u w =>
+    words-named l ts (with-word (word-number t , role-in l (word t)) ws (String.runes t)) (λ x m → u x (right m))
+      (with-word-named l (word-number t , role-in l (word t)) (word t , u (word t) (left refl) , refl , refl) ws (String.runes t) w)
+  (kind t ∷ ts) ws u w => words-named l ts ws (λ x m → u x (right m)) w
+  (range a b ∷ ts) ws u w => words-named l ts ws (λ x m → u x (right m)) w
+
+Found-named (l : Lexis) : Found → Type 0
+Found-named f <= elim f
+  no-word => Unit
+  (a-word upto n r) => Named l n r
+
+longer-named (l : Lexis) (upto : ℕ) : (h : Maybe (ℕ × Role)) (f : Found) → Named-here l h → Found-named l f
+  → Found-named l (or-longer h upto f)
+longer-named h f k m <= elim h
+  none f k m => m
+  (just (n , r)) f k m => k
+
+longest-word-named (l : Lexis) (whole : String) : (w : Words) (at : ℕ) (f : Found) → Words-named l w → Found-named l f
+  → Found-named l (longest-word whole w at f)
+longest-word-named w at f k m <= elim w
+  no-words at f k m => m
+  (branch d h b i a) at f k m =>
+    let c : Rune = (String.rune-at at whole).1 in
+    let width : ℕ = (String.rune-at at whole).2 in
+    by-cases (Found-named l) (width ℕ.≟ 0) (λ p → m)
+      (λ p →
+        by-cases (Found-named l) (c Rune.≟ d)
+          (λ q →
+            longest-word-named l whole i (at ℕ.+ width) (or-longer h (at ℕ.+ width) f) k.2.2.1 (longer-named l (at ℕ.+ width) h f k.1 m))
+          (λ q →
+            by-cases (Found-named l) (c Rune.≤? d) (λ r → longest-word-named l whole b at f k.2.1 m)
+              (λ r → longest-word-named l whole a at f k.2.2.2 m)))
+
+-- Each of these kinds of tokens is used by a sign of the grammar.
+Kinds-used (l : Lexis) : List Lexeme → Type 0
+Kinds-used ks <= elim ks
+  nil => Unit
+  (lexeme n s g c but ∷ ks) => Member (kind n) (signs-used l) × Kinds-used l ks
+
+Kind-named (l : Lexis) : Ready-kind → Type 0
+Kind-named (a-kind name number role skips first skims but) => isTrue skips ⊎ Named l number role
+
+Kinds-named (l : Lexis) : List Ready-kind → Type 0
+Kinds-named ks <= elim ks
+  nil => Unit
+  (k ∷ ks) => Kind-named l k × Kinds-named l ks
+
+skipped-or-named (l : Lexis) (n : String)
+  : isTrue (has same-sign (kind n) (signs-used l)) ⊎ isTrue (not (has same-sign (kind n) (signs-used l)))
+  → isTrue (is-not (has same-sign (kind n) (signs-used l))) ⊎ Named l (kind-number n) (role-in l (kind n))
+skipped-or-named d <= elim d
+  (left h) => right (kind n , has-member same-sign same-sign-path (kind n) (signs-used l) h , refl , refl)
+  (right h) => left h
+
+kinds-skipped (l : Lexis) : (ks : List Lexeme) → Kinds-named l (kinds-of l true ks)
+kinds-skipped ks <= elim ks
+  nil => ⋆
+  (lexeme n s g c but ∷ ks) => skipped-or-named l n (decide (has same-sign (kind n) (signs-used l))) , kinds-skipped l ks
+
+kinds-named (l : Lexis) : (ks : List Lexeme) → Kinds-used l ks → Kinds-named l (kinds-of l false ks)
+kinds-named ks u <= elim ks
+  nil u => ⋆
+  (lexeme n s g c but ∷ ks) (m , u) => right (kind n , m , refl , refl) , kinds-named l ks u
+
+both-named (l : Lexis) : (ks others : List Ready-kind) → Kinds-named l ks → Kinds-named l others → Kinds-named l (ks ++ others)
+both-named ks others k m <= elim ks
+  nil others k m => m
+  (x ∷ ks) others (h , k) m => h , both-named l ks others k m
+
+Arranged-named (l : Lexis) : Kinds → Type 0
+Arranged-named ks <= elim ks
+  (these ks) => Kinds-named l ks
+  (below c before after) => Arranged-named l before × Arranged-named l after
+
+kinds-from-named (l : Lexis) (code : ℕ) : (ks : List Ready-kind) → Kinds-named l ks → Kinds-named l (kinds-from code ks)
+kinds-from-named ks k <= elim ks
+  nil k => ⋆
+  (x ∷ ks) (h , k) =>
+    by-cases (Kinds-named l) (in-group code (first-of x)) (λ p → h , kinds-from-named l code ks k) (λ p → kinds-from-named l code ks k)
+
+by-code-named (l : Lexis) (ks : List Ready-kind) (k : Kinds-named l ks) : (n from : ℕ) → Arranged-named l (by-code ks n from)
+by-code-named n from <= elim n
+  zero from => kinds-from-named l from ks k
+  (suc n) from => by-code-named l ks k n from , by-code-named l ks k n (from ℕ.+ power-of-two n)
+
+arranged-named (l : Lexis) (ks : List Ready-kind) (k : Kinds-named l ks) : Arranged-named l (arranged-by-code ks)
+arranged-named => by-code-named l ks k 7 0 , k
+
+kinds-at-named (l : Lexis) (code : ℕ) : (ks : Kinds) → Arranged-named l ks → Kinds-named l (kinds-at code ks)
+kinds-at-named ks k <= elim ks
+  (these ks) k => k
+  (below c before after) (b , a) =>
+    by-cases (Kinds-named l) (suc code ℕ.≤? c) (λ p → kinds-at-named l code before b) (λ p → kinds-at-named l code after a)
+
+lacking-used (l : Lexis) (others : List Lexeme) : (ks : List Lexeme) → Kinds-used l ks → Kinds-used l (lacking-kinds ks others)
+lacking-used ks u <= elim ks
+  nil u => ⋆
+  (lexeme n s g c but ∷ ks) (m , u) =>
+    by-cases (Kinds-used l) (has same-kind (lexeme n s g c but) others) (λ p → lacking-used l others ks u) (λ p → m , lacking-used l others ks u)
+
+Best-named (l : Lexis) : Best → Type 0
+Best-named b <= elim b
+  no-token => Unit
+  (best k upto lacks) => Kind-named l k
+
+better-ending-named (l : Lexis) (k : Ready-kind) (upto : ℕ) (lacks : Maybe (List Sign)) (h : Kind-named l k)
+  : (b : Best) → Best-named l b → Best-named l (better-ending b k upto lacks)
+better-ending-named b m <= elim b
+  no-token m => h
+  (best k' upto' lacks') m =>
+    by-cases (Best-named l) (suc upto' ℕ.≤? upto) (λ p → h)
+      (λ p →
+        by-cases (Best-named l) (suc upto ℕ.≤? upto') (λ q → m)
+          (λ q → by-cases (Best-named l) (is-second k' k lacks' lacks) (λ r → h) (λ r → m)))
+
+better-named (l : Lexis) (b : Best) (k : Ready-kind) (m : Best-named l b) (h : Kind-named l k)
+  : (s : Skimmed) → Best-named l (better b k s)
+better-named s <= elim s
+  (goes-to end) => better-ending-named l k (read-before end) none h b m
+  (stuck wanted at before) <= elim before
+    (stuck wanted at none) => better-ending-named l k (read-before at) (just wanted) h b m
+    (stuck wanted at (just end)) => better-ending-named l k (read-before end) none h b m
+
+longest-kind-named (l : Lexis) (c : Cursor) : (ks : List Ready-kind) (b : Best) → Kinds-named l ks → Best-named l b
+  → Best-named l (longest-kind ks c b)
+longest-kind-named ks b k m <= elim ks
+  nil b k m => m
+  (x ∷ ks) b (h , k) m =>
+    longest-kind-named l c ks (if fits-at (first-of x) c then better b x (skims-in x c) else b) k
+      (by-cases (Best-named l) (fits-at (first-of x) c) (λ p → better-named l b x m h (skims-in x c)) (λ p → m))
+
+-- A chosen token is ignored, belongs to a sign, or has a number that no sign has.
+Chosen-named (l : Lexis) : Chosen → Type 0
+Chosen-named (chosen upto number role name skips lacks) => isTrue skips ⊎ (Named l number role ⊎ number ≡ 0)
+
+the-kind-named (l : Lexis) (c : Cursor) : (b : Best) → Best-named l b → Chosen-named l (the-kind b c)
+the-kind-named b m <= elim b m
+  no-token m => right (right refl)
+  (best (a-kind name number role skips first skims but) upto lacks) (left p) => left p
+  (best (a-kind name number role skips first skims but) upto lacks) (right n) => right (left n)
+
+word-or-kind-named (l : Lexis) (c : Cursor) : (f : Found) (b : Best) → Found-named l f → Best-named l b
+  → Chosen-named l (word-or-kind f b c)
+word-or-kind-named f b k m <= elim f b
+  no-word b k m => the-kind-named l c b m
+  (a-word upto n r) no-token k m => right (left k)
+  (a-word upto n r) (best x upto' lacks) k m =>
+    by-cases (Chosen-named l) (upto' ℕ.≤? upto) (λ p → right (left k)) (λ p → the-kind-named l c (best x upto' lacks) m)
+
+-- The number and the role of this token come from a sign, or no sign has its number.
+Of-a-sign (l : Lexis) (t : Token) : Type 0
+Of-a-sign => Named l (number-of-token t) (role-of-token t) ⊎ number-of-token t ≡ 0
+
+Step-named (l : Lexis) : Step → Type 0
+Step-named s <= elim s
+  at-the-end => Unit
+  (goes-on t g) <= elim t
+    (goes-on none g) => Unit
+    (goes-on (just t) g) => Of-a-sign l t
+
+step-of-named (l : Lexis) : (h : Chosen) (g : Going) → Chosen-named l h → Step-named l (step-of h g)
+step-of-named h g k <= elim h g
+  (chosen upto number role name skips lacks) (going since line (walked row column ms) c) k <= elim skips k
+    (chosen upto number role name true lacks) (going since line (walked row column ms) c) k => ⋆
+    (chosen upto number role name false lacks) (going since line (walked row column ms) c) (left p) => absurd p
+    (chosen upto number role name false lacks) (going since line (walked row column ms) c) (right p) => p
+
+step-named (l : Lexis) (words : Words) (kinds : Kinds) (w : Words-named l words) (k : Arranged-named l kinds)
+  : (g : Going) → Step-named l (step words kinds g)
+step-named (going since line at c) =>
+  by-cases (Step-named l) (is-at-end c) (λ p → ⋆)
+    (λ p →
+      step-of-named l (word-or-kind (longest-word (whole-of c) words (read-before c) no-word) (longest-kind (kinds-at (Rune.code (rune-at c)) kinds) c no-token) c)
+        (going since line at c)
+        (word-or-kind-named l c _ _ (longest-word-named l (whole-of c) words (read-before c) no-word w ⋆)
+          (longest-kind-named l c _ no-token (kinds-at-named l _ kinds k) ⋆)))
+
+every-backwards (P : Token → Type 0) : (xs ys : List Token) → Every P xs → Every P ys → Every P (backwards xs ys)
+every-backwards xs ys p q <= elim xs
+  nil ys p q => q
+  (x ∷ xs) ys (h , p) q => every-backwards P xs (x ∷ ys) p (h , q)
+
+all-tokens-named (l : Lexis) (read-already : List Token) (h : Every (Of-a-sign l) read-already)
+  : (g : Going) → Every (Of-a-sign l) (tokens-in (all-tokens read-already g))
+all-tokens-named (going since line (walked row column ms) c) => every-backwards (Of-a-sign l) read-already nil h ⋆
+
+tokens-from-named (l : Lexis) (words : Words) (kinds : Kinds) (w : Words-named l words) (k : Arranged-named l kinds)
+  : (most : ℕ) (read-already : List Token) (g : Going) → Every (Of-a-sign l) read-already
+    → Every (Of-a-sign l) (tokens-in (tokens-from words kinds most read-already g))
+tokens-from-named most read-already g h <= elim most
+  zero read-already g h => all-tokens-named l read-already h g
+  (suc n) read-already g h => going-on read-already g (step words kinds g) h (step-named l words kinds w k g)
+    where
+      going-on : (read-already : List Token) (g : Going) (s : Step) → Every (Of-a-sign l) read-already → Step-named l s
+        → Every (Of-a-sign l) (tokens-in (onward (tokens-from words kinds n) read-already g s))
+      going-on read-already g s h m <= elim s
+        read-already g at-the-end h m => all-tokens-named l read-already h g
+        read-already g (goes-on t g') h m <= elim t
+          read-already g (goes-on none g') h m => tokens-from-named l words kinds w k n read-already g' h
+          read-already g (goes-on (just t) g') h m => tokens-from-named l words kinds w k n (t ∷ read-already) g' (m , h)
+
+-- A sign has a single role in a grammar where nothing is used both as a bracket and as an ordinary token.
+one-role (l skipped : Lexis) (p : faults skipped l ≡ nil) (r : Role) (x : Sign) (m : Member x (signs-in-role r l)) : role-in l x ≡ r
+one-role => told l x r (split-up l skipped p) (whole-signs-used skipped l p x (used-in-role x r l m)) m
+  where
+    Apart : Lexis → Type 0
+    Apart (lexis ss os cs ks) => common ss (os ++ cs) ≡ nil × common os cs ≡ nil
+    split-up : (l skipped : Lexis) → faults skipped l ≡ nil → Apart l
+    split-up (lexis ss os cs ks) (lexis ss' os' cs' ks') p =>
+      let q : common ss (os ++ cs) ++ common os cs ≡ nil = no-each (λ t → is-a-bracket-elsewhere t) _ (nil-left _ _ p) in
+      nil-left _ _ q , nil-right (common ss (os ++ cs)) _ q
+    itself-too : (x : Sign) → Whole-sign x → isTrue (same-sign x x) × isTrue (overlaps x x)
+    itself-too x w <= elim x
+      (word t) w => string-≟-refl t , string-≟-refl t
+      (kind t) w => string-≟-refl t , string-≟-refl t
+      (range a b) w => absurd w
+    is-not-there : (x : Sign) (ts : List Sign) → ¬ Member x ts → isTrue (not (has same-sign x ts))
+    is-not-there x ts none-such <= elim (decide (has same-sign x ts))
+      x ts none-such | left h => absurd (none-such (has-member same-sign same-sign-path x ts h))
+      x ts none-such | right h => h
+    told : (l : Lexis) (x : Sign) (r : Role) → Apart l → Whole-sign x → Member x (signs-in-role r l) → role-in l x ≡ r
+    told l x r a w m <= elim l r
+      (lexis ss os cs ks) x opens a w m => if-true (has same-sign x os) (member-has same-sign (itself-too x w).1 os m)
+      (lexis ss os cs ks) x closes a w m =>
+        if-false (has same-sign x os) (is-not-there x os (λ n → common-member (itself-too x w).2 os cs n m a.2))
+          ∙ if-true (has same-sign x cs) (member-has same-sign (itself-too x w).1 cs m)
+      (lexis ss os cs ks) x stands a w m =>
+        if-false (has same-sign x os) (is-not-there x os (λ n → common-member (itself-too x w).2 ss (os ++ cs) m (append-left os cs n) a.1))
+          ∙ if-false (has same-sign x cs)
+              (is-not-there x cs (λ n → common-member (itself-too x w).2 ss (os ++ cs) m (append-right os cs n) a.1))
+
+same-role-refl : (r : Role) → isTrue (same-role r r)
+same-role-refl r <= elim r
+  opens => ⋆
+  closes => ⋆
+  stands => ⋆
+
+sign-has-number (x : Sign) (w : Whole-sign x) : number-of x ≢ 0
+sign-has-number <= elim x
+  | word t => λ p → subst is-zero p ⋆
+  | kind t => λ p → subst is-zero p ⋆
+  | range a b => absurd w
+  where
+    is-zero : ℕ → Type 0
+    is-zero n <= elim n
+      zero => Empty
+      (suc n) => Unit
+
+role-of-a-sign (l skipped : Lexis) (p : faults skipped l ≡ nil) (t : Token) (h : Of-a-sign l t) : Role-told l t
+role-of-a-sign => told opens , told closes , told stands
+  where
+    has-it : (r : Role) → All-used (Has-role (Of-a-sign l) r) (signs-in-role r l)
+    has-it r y m t h q <= elim h
+      r y m t (left (x , k , n , e)) q =>
+        e ⁻¹ ∙ ap (role-in l) (told-by-number x y (signs-used l) (no-numbers-shared skipped l p) k (used-in-role y r l m) (n ∙ q))
+          ∙ one-role l skipped p r y m
+      r y m t (right z) q => absurd (sign-has-number y (whole-signs-used skipped l p y (used-in-role y r l m)) (q ⁻¹ ∙ z))
+    told : (r : Role) → isTrue (has-the-role l t r)
+    told r =>
+      by-cases (λ b → isTrue b) (is-one-of (number-of-token t) (numbers-of (signs-in-role r l)))
+        (λ a →
+          subst (λ r' → isTrue (same-role r' r)) (role-told (Of-a-sign l) r t h (signs-in-role r l) (has-it r) a ⁻¹) (same-role-refl r))
+        (λ a → ⋆)
+
+-- This parser has the words and the kinds of tokens that the library derives from a rule with these signs.
+Tokens-of (l skipped : Lexis) {A : Type 0} (p : Parser A) : Type 0
+Tokens-of =>
+  (reads : Reader A) × (seek : Seek) × p ≡ grammar reads (words-of l (signs-used l) no-words)
+      (arranged-by-code (kinds-of l true (kinds-in skipped) ++ kinds-of l false (lacking-kinds (kinds-in l) (kinds-in skipped)))) seek
+
+-- The tokens that a parser finds in a text have the roles of the signs of its grammar.
+tokens-have-their-roles (l skipped : Lexis) (faultless : faults skipped l ≡ nil) (used : Kinds-used l (kinds-in l)) {A : Type 0} (p : Parser A)
+  (of-it : Tokens-of l skipped p) (text : String)
+  : Every (Role-told l) (tokens-in (tokens-of p text))
+tokens-have-their-roles =>
+  each-of-them _
+    (subst (λ p → Every (Of-a-sign l) (tokens-in (tokens-of p text))) (of-it.2.2 ⁻¹)
+      (tokens-from-named l (words-of l (signs-used l) no-words) _ (words-named l (signs-used l) no-words (λ x m → m) ⋆)
+        (arranged-named l _
+          (both-named l (kinds-of l true (kinds-in skipped)) _ (kinds-skipped l (kinds-in skipped))
+            (kinds-named l _ (lacking-used l (kinds-in skipped) (kinds-in l) used))))
+        (String.count-bytes text) nil (going 0 0 (walked 0 0 nil) (at-byte text 0)) ⋆))
+  where
+    each-of-them : (ts : List Token) → Every (Of-a-sign l) ts → Every (Role-told l) ts
+    each-of-them ts h <= elim ts
+      nil h => ⋆
+      (t ∷ ts) (k , h) => role-of-a-sign l skipped faultless t k , each-of-them ts h
+
+-- The kinds of tokens of a grammar, added to the lexis of a grammar written as data.
+with-kinds (ks : List Lexeme) : Lexis → Lexis
+with-kinds (lexis ss os cs others) => lexis ss os cs ks
+
+-- Turns a grammar written as data into a rule of the library, using these rules for its kinds of tokens.
+written-with {A : Type 0} (ks : List Lexeme) (g : Shape no-holes A) : Part A (clashes-in g)
+written-with => part (seen-in g) (λ u → with-kinds ks (lexis-in g)) (λ seek → made-in seek g no-sides)
+
+no-kinds : {Γ : Holes} {A : Type 0} (g : Shape Γ A) → kinds-in (lexis-in g) ≡ nil
+no-kinds g <= elim g
+  (one-token ts f) => refl
+  (nothing x) => refl
+  (what-of B f b) => no-kinds b
+  (one-then-other B C f b c) => none-together (lexis-in b) (lexis-in c) (no-kinds b) (no-kinds c)
+  (one-or-another b c) => none-together (lexis-in b) (lexis-in c) (no-kinds b) (no-kinds c)
+  (any-number B f b) => no-kinds b
+  (within from to b) => none-together (lexis nil [ from ] [ to ] nil) (lexis-in b) refl (no-kinds b)
+  (at-hole h) => refl
+  (circle name b) => no-kinds b
+  where
+    none-together : (l k : Lexis) → kinds-in l ≡ nil → kinds-in k ≡ nil → kinds-in (of-both l k) ≡ nil
+    none-together (lexis ss os cs ks) (lexis ss' os' cs' ks') p q => λ i → union same-kind (p i) (q i)
+
+none-of-both {A : Type 0} {xs ys : List A} (p : xs ≡ nil) (q : ys ≡ nil) : xs ++ ys ≡ nil
+none-of-both => λ i → p i ++ q i
+
+faultless-tokens (ks : List Lexeme)
+  : (skipped l : Lexis) → kinds-in l ≡ nil → faults skipped (with-kinds ks l) ≡ nil → faults (with-kinds nil skipped) l ≡ nil
+faultless-tokens (lexis ss' os' cs' ks') (lexis ss os cs others) none-there p =>
+  let brackets : List Clash = each (λ t → is-a-bracket-elsewhere t) (common ss (os ++ cs) ++ common os cs) in
+  let numbers : List Clash = sharing-numbers (ss ++ os ++ cs) in
+  let places : List Clash = out-of-place ((ss ++ os ++ cs) ++ ss' ++ os' ++ cs') in
+  none-of-both (nil-left brackets _ p)
+    (none-of-both (nil-left numbers _ (nil-right brackets _ p))
+      (none-of-both (nil-left places _ (nil-right numbers _ (nil-right brackets _ p)))
+        (ap (λ ks → all-unsettled (union same-kind nil ks)) none-there)))
+
+roles-without-kinds (ks : List Lexeme) (t : Token) : (l : Lexis) → Role-told (with-kinds ks l) t → Role-told l t
+roles-without-kinds (lexis ss os cs others) h => h
+
+every-one {P Q : Token → Type 0} (f : (t : Token) → P t → Q t) : (ts : List Token) → Every P ts → Every Q ts
+every-one ts h <= elim ts
+  nil h => ⋆
+  (t ∷ ts) (p , h) => f t p , every-one f ts h
+
+-- This is the parser that the library makes from the grammar with these kinds of tokens.
+Text-parser-of {A : Type 0} (g : Shape no-holes A) (skipped : Lexis) (ks : List Lexeme) (p : Parser A) : Type 0
+Text-parser-of =>
+  let l : Lexis = with-kinds ks (lexis-in g) in
+  (seek : Seek) × p ≡ grammar (reads-of (made-in seek g no-sides)) (words-of l (signs-used l) no-words)
+      (arranged-by-code (kinds-of l true (kinds-in skipped) ++ kinds-of l false (lacking-kinds (kinds-in l) (kinds-in skipped)))) seek
+
+kinds-given (ks : List Lexeme) : (l : Lexis) → kinds-in (with-kinds ks l) ≡ ks
+kinds-given (lexis ss os cs others) => refl
+
+known-mistakes-stay {A : Type 0} (g : Shape no-holes A) (skipped : Lexis) (rule : clashes-in g ≡ nil)
+  (faultless : faults skipped (lexis-in g) ≡ nil) (p : Parser A) (of-it : Parser-of g p) (known : List Mistake) (input : List Token)
+  : isTrue (length known ℕ.≤? length (done-mistakes (read-tokens p known input)))
+known-mistakes-stay =>
+  let seek : Seek = of-it.2.2.1 in
+  let o : Outcome A input = reads-of (made-in seek g no-sides) input nil (starting known input) in
+  let r : (W : Around) × Reads (Role-told (lexis-in g)) (λ m n → Unit) W (reads-of (made-in seek g no-sides)) (describes g no-languages) (seen-in g) =
+    whole-reads g skipped rule faultless seek in
+  subst (λ p → isTrue (length known ℕ.≤? length (done-mistakes (read-tokens p known input)))) (of-it.2.2.2 ⁻¹)
+    (leNat-trans (length known) _ _ ((r.2).keeps input nil (starting known input)) (completed-keeps seek o))
+
+nothing-shorter {A : Type 0} : (xs : List A) → isTrue (length xs ℕ.≤? 0) → xs ≡ nil
+nothing-shorter xs p <= elim xs
+  nil p => refl
+  (x ∷ xs) p => absurd p
+
+-- What is known about a grammar written as data, and its kinds of tokens, once the check has passed.
+record Checked-text {A : Type 0} (g : Shape no-holes A) (skipped : Lexis) (ks : List Lexeme) (p : Parser A) : Type 0 where
+  rule : clashes-in g ≡ nil
+  faultless : faults skipped (with-kinds ks (lexis-in g)) ≡ nil
+  used : Kinds-used (with-kinds ks (lexis-in g)) ks
+  of-it : Text-parser-of g skipped ks p
+
+text-roles {A : Type 0} {g : Shape no-holes A} {skipped : Lexis} {ks : List Lexeme} {p : Parser A} (h : Checked-text g skipped ks p)
+  (text : String)
+  : Every (Role-told (lexis-in g)) (tokens-in (tokens-of p text))
+text-roles =>
+  let l : Lexis = with-kinds ks (lexis-in g) in
+  every-one (λ t → roles-without-kinds ks t (lexis-in g)) (tokens-in (tokens-of p text))
+    (tokens-have-their-roles l skipped h.faultless (subst (Kinds-used l) (kinds-given ks (lexis-in g) ⁻¹) h.used) p
+      (reads-of (made-in (h.of-it).1 g no-sides) , (h.of-it).1 , (h.of-it).2) text)
+
+text-parser {A : Type 0} {g : Shape no-holes A} {skipped : Lexis} {ks : List Lexeme} {p : Parser A} (h : Checked-text g skipped ks p)
+  : Parser-of g p
+text-parser => _ , _ , (h.of-it).1 , (h.of-it).2
+
+text-faultless {A : Type 0} {g : Shape no-holes A} {skipped : Lexis} {ks : List Lexeme} {p : Parser A} (h : Checked-text g skipped ks p)
+  : faults (with-kinds nil skipped) (lexis-in g) ≡ nil
+text-faultless => faultless-tokens ks skipped (lexis-in g) (no-kinds g) h.faultless
+
+-- If the grammar describes the tokens of a text, the text is parsed without mistakes, with that value.
+texts-described-are-read {A : Type 0} (g : Shape no-holes A) (skipped : Lexis) (ks : List Lexeme) (p : Parser A)
+  (h : Checked-text g skipped ks p) (text : String) (clean : mistakes-in (tokens-of p text) ≡ nil) (x : A)
+  (a : describes g no-languages (tokens-in (tokens-of p text)) x)
+  : done-value (read p (λ ts → ts) text) ≡ just x × done-mistakes (read p (λ ts → ts) text) ≡ nil
+texts-described-are-read =>
+  let r : Reads-as p (mistakes-in (tokens-of p text)) (tokens-in (tokens-of p text)) x =
+    accepts-what-is-described g (with-kinds nil skipped) h.rule (text-faultless h) p (text-parser h) (mistakes-in (tokens-of p text))
+      (tokens-in (tokens-of p text)) (text-roles h text) x a in
+  r.1 , r.2 ∙ clean
+
+-- If a text is parsed without mistakes, the grammar describes its tokens, with the value returned.
+texts-read-are-described {A : Type 0} (g : Shape no-holes A) (skipped : Lexis) (ks : List Lexeme) (p : Parser A)
+  (h : Checked-text g skipped ks p) (text : String) (clean : done-mistakes (read p (λ ts → ts) text) ≡ nil)
+  : mistakes-in (tokens-of p text) ≡ nil
+    × (x : A) × describes g no-languages (tokens-in (tokens-of p text)) x × done-value (read p (λ ts → ts) text) ≡ just x
+texts-read-are-described =>
+  let none-known : mistakes-in (tokens-of p text) ≡ nil =
+    nothing-shorter (mistakes-in (tokens-of p text))
+      (subst (λ ms → isTrue (length (mistakes-in (tokens-of p text)) ℕ.≤? length ms)) clean
+        (known-mistakes-stay g (with-kinds nil skipped) h.rule (text-faultless h) p (text-parser h) (mistakes-in (tokens-of p text))
+          (tokens-in (tokens-of p text)))) in
+  let found : (x : A) × describes g no-languages (tokens-in (tokens-of p text)) x
+      × Reads-as p (mistakes-in (tokens-of p text)) (tokens-in (tokens-of p text)) x =
+    describes-what-is-accepted g (with-kinds nil skipped) h.rule (text-faultless h) p (text-parser h) (mistakes-in (tokens-of p text))
+      (tokens-in (tokens-of p text)) (text-roles h text) (clean ∙ none-known ⁻¹) in
+  none-known , found.1 , found.2.1 , found.2.2.1

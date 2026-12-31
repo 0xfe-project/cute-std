@@ -1,0 +1,41 @@
+open import Builtin.Path
+open import Builtin.Equiv
+open import Builtin.HLevel
+
+data Trunc (A : Type ℓ) : Type ℓ where
+  inc : (a : A) → Trunc A
+  squash : (x y : Trunc A) (i : 𝕀) → Trunc A [ i = 0 ↦ x | i = 1 ↦ y ]
+
+rec {A : Type ℓ} {P : Type ℓ'} (h : isProp P) (f : A → P) : Trunc A → P
+rec t <= elim t
+  (inc a) => f a
+  (squash x y i) => h (rec h f x) (rec h f y) i
+
+map {A : Type ℓ} {B : Type ℓ'} (f : A → B) : Trunc A → Trunc B
+map t <= elim t
+  (inc a) => inc (f a)
+  (squash x y i) => squash (map f x) (map f y) i
+
+-- A function into a set that is injective and surjective is an equivalence.
+bijection {A : Type ℓ} {B : Type ℓ'} (h : isSet B) (f : A → B)
+  (injective : (x y : A) → f x ≡ f y → x ≡ y)
+  (onto : (y : B) → Trunc (fiber f y))
+  : isEquiv f
+bijection y => rec isProp-isContr (λ u → (u , alone u)) (onto y)
+  where
+    alone : isProp (fiber f y)
+    alone u v i =>
+      (injective u.1 v.1 (u.2 ∙ v.2 ⁻¹) i
+       , isProp-over {A} {λ x → f x ≡ y} (λ x → h (f x) y) (injective u.1 v.1 (u.2 ∙ v.2 ⁻¹)) u.2
+           v.2 i)
+
+data SetTrunc (A : Type ℓ) : Type ℓ where
+  el : (a : A) → SetTrunc A
+  trunc : (x y : SetTrunc A) (p q : x ≡ y) (i j : 𝕀)
+          → SetTrunc A [ i = 0 ↦ p j | i = 1 ↦ q j | j = 0 ↦ x | j = 1 ↦ y ]
+
+set-map {A : Type ℓ} {B : Type ℓ'} (f : A → B) : SetTrunc A → SetTrunc B
+set-map s <= elim s
+  (el a) => el (f a)
+  (trunc x y p q i j) =>
+    trunc (set-map f x) (set-map f y) (λ k → set-map f (p k)) (λ k → set-map f (q k)) i j

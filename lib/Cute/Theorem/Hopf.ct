@@ -1,0 +1,95 @@
+open import Builtin.Path
+open import Builtin.Equiv
+open import Builtin.HLevel
+open import Cute.HITs.Circle
+open import Cute.HITs.Suspension
+open import Cute.HITs.Pushout
+open import Cute.HITs.Join
+open import Cute.HITs.Flattening
+open import Cute.Univalence
+
+-- The circle acts on itself by rotation: y ↦ x · y.
+turn : (y : S1) → y ≡ y
+turn y <= elim y
+  base => (loop ◌)
+  (loop j) i <= box k
+    i = 0 ↦ loop (j ∨ ~ k)
+    i = 1 ↦ loop (j ∧ k)
+    j = 0 ↦ loop (i ∨ ~ k)
+    j = 1 ↦ loop (i ∧ k)
+    ──────────────────────
+    base
+
+times : S1 → S1 → S1
+times x y <= elim x
+  base y => y
+  (loop i) y => turn y i
+
+times-base : (x : S1) → times x base ≡ x
+times-base x <= elim x
+  base => refl
+  (loop i) => refl
+
+-- A family of propositions over the circle holds everywhere if it holds at the base point.
+circle-prop {Q : S1 → Type ℓ} (prop : (x : S1) → isProp (Q x)) (b : Q base) : (x : S1) → Q x
+circle-prop x <= elim x
+  base => b
+  (loop i) => isProp-over {S1} {Q} prop (loop ◌) b b i
+
+times-is-equivalence : (x : S1) → isEquiv (times x)
+times-is-equivalence x <= circle-prop x
+  .prop x y => isProp-isEquiv (times y)
+  base => (idEquiv S1).is-equivalence
+
+-- The Hopf fibration: a circle over each point of the sphere, rotated along each meridian.
+Hopf : Susp S1 → Type 0
+Hopf s <= elim s
+  north => S1
+  south => S1
+  (merid x i) => ua (equivalence (times x) (times-is-equivalence x)) i
+
+turned : S1 → S1 → S1
+turned y x => transport (along Hopf x) y
+
+turned-is-times (y x : S1) : turned y x ≡ times x y
+turned-is-times => uaBeta (equivalence (times x) (times-is-equivalence x)) y
+
+turned-is-equivalence : (y : S1) → isEquiv (turned y)
+turned-is-equivalence y <= circle-prop y
+  .prop y z => isProp-isEquiv (turned z)
+  base => subst isEquiv (funExt (λ x → turned-is-times base x ∙ times-base x) ⁻¹) (idEquiv S1).is-equivalence
+
+-- The map (x , y) ↦ (y , x · y) is an equivalence from pairs of points on the circle to themselves.
+shear : S1 × S1 → S1 × S1
+shear (x , y) => (y , turned y x)
+
+unturned (y z : S1) : fiber (turned y) z
+unturned => (turned-is-equivalence y z).1
+
+unshear : S1 × S1 → S1 × S1
+unshear (y , z) => ((unturned y z).1 , y)
+
+shear-unshear : (s : S1 × S1) → shear (unshear s) ≡ s
+shear-unshear (y , z) => λ i → (y , (unturned y z).2 i)
+
+unshear-shear : (s : S1 × S1) → unshear (shear s) ≡ s
+unshear-shear (x , y) => λ i →
+  (((turned-is-equivalence y (turned y x)).2 (x , refl) i).1 , y)
+
+shearing : S1 × S1 ≃ S1 × S1
+shearing => isoToEquiv shear unshear shear-unshear unshear-shear
+
+glued-is-join : Glued Hopf ≡ Join S1 S1
+glued-is-join i =>
+  Pushout {ua shearing i} {S1} {S1} (λ s → (unglue s).1) (λ s → (unglue s).2)
+
+-- The total space of the Hopf fibration is the join of two circles, which is $S^3$:
+--
+-- ```tikzcd
+-- S^1 \arrow[r, hook] & S^1 * S^1 \arrow[d, two heads] \\
+--                     & S^2
+-- ```
+--
+-- It is `flattening` followed by `glued-is-join`.
+hopf-total : ((x : Susp S1) × Hopf x) ≡ Join S1 S1
+hopf-total => ◌∙◌ (flattening Hopf ⁻¹) glued-is-join

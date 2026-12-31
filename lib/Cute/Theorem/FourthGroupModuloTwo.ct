@@ -1,0 +1,36 @@
+open import Builtin.Path
+open import Builtin.Sum
+open import Cute.HITs.Suspension
+open import Cute.HITs.Truncation
+open import Cute.HITs.Groupoid
+open import Cute.Theorem.FourthGroup
+open import Cute.Theorem.Cyclic
+open import Cute.Theorem.Reversal
+open import Cute.Theorem.FourthElements
+open import Cute.Theorem.ThirdGroup
+open import Cute.Theorem.HomotopyGroup
+open import Cute.Algebra.Group
+open import Cute.Algebra.Isomorphism
+open import Cute.Algebra.Modulo
+open import Cute.Algebra.TwoElements
+
+every-fourth (w : Fourth) : Trunc (Either w)
+every-fourth => either third-of-sphere.2 third-of-sphere.1 w
+
+fourth-group : Group 0
+fourth-group => homotopy-group 3 (S³ , north)
+
+fourth-group-elements : TwoElements fourth-group
+fourth-group-elements =>
+  two-elements (el fourth) fourth-is-not-trivial
+    (set-prop (λ x → squash) (λ w → with-it (every-fourth w) in-group))
+  where
+    in-group : {w : Fourth} → Either w → Side {fourth-group} (el fourth) (el w)
+    in-group s <= elim s
+      (left p) => left (ap el p)
+      (right p) => right (ap el p)
+
+-- The fourth homotopy group of the 3-sphere is the group of the integers modulo 2.
+fourth-group-is-modulo-two : fourth-group ≡ integers-modulo 2
+fourth-group-is-modulo-two =>
+  group-path _ _ (two-elements-isomorphism fourth-group-elements modulo-two)

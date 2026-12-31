@@ -1,0 +1,212 @@
+open import Builtin.Path
+open import Builtin.HLevel
+open import Builtin.Nat
+open import Builtin.Int
+open import Builtin.Integer
+open import Cute.Data.IntegerLaws
+open import Builtin.Sum
+open import Builtin.Empty
+open import Builtin.Unit
+open import Cute.HITs.Circle
+open import Cute.HITs.Truncation
+open import Cute.HITs.Fundamental
+open import Cute.Theorem.EckmannHilton
+open import Cute.Theorem.HomotopyGroup
+open import Cute.Algebra.Circle
+open import Cute.Algebra.Loop
+open import Cute.Reasoning.Linear
+open import Cute.Reasoning.Path
+
+open ℤ
+
+-- A loop, `n` times.
+times {A : Type ℓ} {a : A} (l : a ≡ a) : ℕ → a ≡ a
+times n <= elim n
+  zero => refl
+  (suc n) => times l n ∙ l
+
+power {A : Type ℓ} {a : A} (l : a ≡ a) : ℤ → a ≡ a
+power n <= elim n
+  (pos n) => times l n
+  (negsuc n) => times l (suc n) ⁻¹
+
+ap-times {A : Type ℓ} {B : Type ℓ'} (f : A → B) {a : A} (l : a ≡ a)
+  : (n : ℕ) → ap f (times l n) ≡ times (ap f l) n
+ap-times n <= elim n
+  zero => refl
+  (suc n) => ap-composite f (times l n) l ∙ ap (◌∙ ap f l) (ap-times f l n)
+
+ap-power {A : Type ℓ} {B : Type ℓ'} (f : A → B) {a : A} (l : a ≡ a)
+  : (n : ℤ) → ap f (power l n) ≡ power (ap f l) n
+ap-power n <= elim n
+  (pos n) => ap-times f l n
+  (negsuc n) => ap ◌⁻¹ (ap-times f l (suc n))
+
+-- Some loop has every loop among its powers, up to paths.
+Generated {A : Type ℓ} (a : A) : Type ℓ
+Generated => Trunc ((g : a ≡ a) × ((x : a ≡ a) → Trunc ((n : ℤ) × x ≡ power g n)))
+
+-- A loop that becomes trivial when repeated is trivial.
+TorsionFree {A : Type ℓ} (a : A) : Type ℓ
+TorsionFree => (x : a ≡ a) (n : ℕ) → Trunc (times x (suc n) ≡ refl) → Trunc (x ≡ refl)
+
+Onto {A : Type ℓ} {B : Type ℓ'} (f : A → B) (a : A) : Type (ℓ ⊔ ℓ')
+Onto => (y : f a ≡ f a) → Trunc ((x : a ≡ a) × ap f x ≡ y)
+
+Faithful {A : Type ℓ} {B : Type ℓ'} (f : A → B) (a : A) : Type (ℓ ⊔ ℓ')
+Faithful => (x y : a ≡ a) → Trunc (ap f x ≡ ap f y) → Trunc (x ≡ y)
+
+-- `map` and `rec` with the truncated value first.
+given {A : Type ℓ} {B : Type ℓ'} (t : Trunc A) (f : A → Trunc B) : Trunc B
+given => rec squash f t
+
+with-it {A : Type ℓ} {B : Type ℓ'} (t : Trunc A) (f : A → B) : Trunc B
+with-it => map f t
+
+generated-forth {A : Type ℓ} {B : Type ℓ'} (f : A → B) (a : A) (o : Onto f a) (g : Generated a)
+  : Generated (f a)
+generated-forth =>
+  with-it g (λ (g , all) →
+    (ap f g
+     , λ y →
+         given (o y) (λ (x , p) →
+           with-it (all x) (λ (n , q) → (n , p ⁻¹ ∙ ap (ap f) q ∙ ap-power f g n)))))
+
+generated-back {A : Type ℓ} {B : Type ℓ'} (f : A → B) (a : A) (o : Onto f a) (i : Faithful f a)
+  (g : Generated (f a))
+  : Generated a
+generated-back =>
+  given g (λ (g , all) →
+    with-it (o g) (λ (h , p) →
+      (h
+       , λ x →
+           given (all (ap f x)) (λ (n , q) →
+             with-it
+               (i x (power h n) (inc (q ∙ ap (λ l → power l n) (p ⁻¹) ∙ ap-power f h n ⁻¹)))
+               (λ r → (n , r))))))
+
+free-back {A : Type ℓ} {B : Type ℓ'} (f : A → B) (a : A) (i : Faithful f a) (t : TorsionFree (f a))
+  : TorsionFree a
+free-back x n z =>
+  i x refl (t (ap f x) n (with-it z (λ p → ap-times f x (suc n) ⁻¹ ∙ ap (ap f) p)))
+
+free-forth {A : Type ℓ} {B : Type ℓ'} (f : A → B) (a : A) (o : Onto f a) (i : Faithful f a)
+  (t : TorsionFree a)
+  : TorsionFree (f a)
+free-forth y n z =>
+  given (o y) (λ (x , p) →
+    with-it
+      (t x n
+         (i (times x (suc n)) refl
+            (with-it z (λ r → ap-times f x (suc n) ∙ ap (λ l → times l (suc n)) p ∙ r))))
+      (λ q → p ⁻¹ ∙ ap (ap f) q))
+
+-- The circle
+
+ahead-is-times : (n : ℕ) → forward n ≡ times (loop ◌) n
+ahead-is-times n <= elim n
+  zero => refl
+  (suc n) => ap (◌∙ loop) (ahead-is-times n)
+
+behind-is-times : (n : ℕ) → backward n ≡ times (loop ◌) (suc n) ⁻¹
+behind-is-times => λ n →
+  (decode-encode base (backward n)) ⁻¹
+    ∙ ap turns (winding-backward n ∙ inverse-winding n ⁻¹)
+    ∙ decode-encode base (times (loop ◌) (suc n) ⁻¹)
+  where
+    inverse-winding : (n : ℕ) → winding (times (loop ◌) (suc n) ⁻¹) ≡ negsuc n
+    inverse-winding n =>
+      let l : LoopS1 = times (loop ◌) (suc n) in
+      let sum : winding (l ⁻¹) + winding l ≡ 0 =
+        winding-composite (l ⁻¹) l ⁻¹ ∙ ap winding (cancel l) in
+      let one : winding l ≡ pos (suc n) =
+        ap winding (ahead-is-times (suc n) ⁻¹) ∙ winding-forward (suc n) in
+      plus-cancel (winding (l ⁻¹)) (negsuc n) (pos (suc n))
+        (ap (winding (l ⁻¹) + ◌) (one ⁻¹) ∙ sum ∙ neg-plus (pos (suc n)) ⁻¹)
+
+circle-generated : Generated base
+circle-generated =>
+  inc ((loop ◌) , λ x → inc (winding x , decode-encode base x ⁻¹ ∙ turned (winding x)))
+  where
+    turned : (n : ℤ) → turns n ≡ power (loop ◌) n
+    turned n <= elim n
+      (pos n) => ahead-is-times n
+      (negsuc n) => behind-is-times n
+
+winding-times (x : LoopS1) (n : ℕ) : winding (times x (suc n)) ≡ winding (times x n) + winding x
+winding-times => winding-composite (times x n) x
+
+above (x : LoopS1) (p : 1 ≤ winding x) : (n : ℕ) → 1 ≤ winding (times x (suc n))
+above n <= elim n
+  zero => linear (p , winding-times x 0)
+  (suc n) => linear (p , above x p n , winding-times x (suc n))
+
+below (x : LoopS1) (p : winding x ≤ -1) : (n : ℕ) → winding (times x (suc n)) ≤ -1
+below n <= elim n
+  zero => linear (p , winding-times x 0)
+  (suc n) => linear (p , below x p n , winding-times x (suc n))
+
+unwound (x : LoopS1) (p : winding x ≡ 0) : x ≡ refl
+unwound => decode-encode base x ⁻¹ ∙ ap turns p
+
+Sided (n : ℤ) : Type 0
+Sided => 1 ≤ n ⊎ (n ≡ 0 ⊎ n ≤ -1)
+
+side : (n : ℤ) → Sided n
+side n <= elim n
+  (pos zero) => right (left refl)
+  (pos (suc n)) => left ⋆
+  (negsuc n) => right (right ⋆)
+
+circle-free : TorsionFree base
+circle-free x n z <= elim (side (winding x))
+  x n z | left p => with-it z (λ q → absurd (linear (above x p n , ap winding q)))
+  x n z | right (left p) => inc (unwound x p)
+  x n z | right (right p) => with-it z (λ q → absurd (linear (below x p n , ap winding q)))
+
+-- In a commutative group of loops, the `n`-th power of a product is the product of the powers.
+times-product {A : Type ℓ} {a : A} (x y : Path (a ≡ a) refl refl)
+  : (n : ℕ) → times (x ∙ y) n ≡ times x n ∙ times y n
+times-product n <= elim n
+  zero => right-unit refl
+  (suc n) =>
+    let u = times x n in
+    let v = times y n in
+    times (x ∙ y) n ∙ (x ∙ y) ≡⟨ ap (◌∙ (x ∙ y)) (times-product x y n) ⟩
+    (u ∙ v) ∙ (x ∙ y)         ≡⟨ compPath-assoc (u ∙ v) x y ⁻¹ ⟩
+    ((u ∙ v) ∙ x) ∙ y         ≡⟨ ap (◌∙ y) (compPath-assoc u v x) ⟩
+    (u ∙ (v ∙ x)) ∙ y         ≡⟨ ap (λ w → (u ∙ w) ∙ y) (eckmann-hilton v x) ⟩
+    (u ∙ (x ∙ v)) ∙ y         ≡⟨ ap (◌∙ y) (compPath-assoc u x v ⁻¹) ⟩
+    ((u ∙ x) ∙ v) ∙ y         ≡⟨ compPath-assoc (u ∙ x) v y ⟩
+    (u ∙ x) ∙ (v ∙ y)         ∎
+
+times-refl {A : Type ℓ} {a : A} : (n : ℕ) → times (refl {A} {a}) n ≡ refl
+times-refl n <= elim n
+  zero => refl
+  (suc n) => ap (◌∙ refl) (times-refl n) ∙ right-unit refl ⁻¹
+
+-- An operation that respects powers and fixes one of them fixes the generator, if there is no torsion.
+fixes-generator {A : Type ℓ} {a : A} (free : TorsionFree (refl {A} {a}))
+  (f : Path (a ≡ a) refl refl → Path (a ≡ a) refl refl)
+  (respects : (x : Path (a ≡ a) refl refl) (n : ℕ) → f (times x n) ≡ times (f x) n)
+  (g : Path (a ≡ a) refl refl)
+  (n : ℕ)
+  (fixed : Trunc (f (times g (suc n)) ≡ times g (suc n)))
+  : Trunc (f g ≡ g)
+fixes-generator =>
+  with-it
+    (free (f g ∙ g ⁻¹) n
+       (with-it fixed (λ p →
+          times (f g ∙ g ⁻¹) (suc n)              ≡⟨ times-product (f g) (g ⁻¹) (suc n) ⟩
+          times (f g) (suc n) ∙ times (g ⁻¹) (suc n) ≡⟨ ap (◌∙ times (g ⁻¹) (suc n)) (respects g (suc n) ⁻¹ ∙ p) ⟩
+          times g (suc n) ∙ times (g ⁻¹) (suc n)  ≡⟨ times-product g (g ⁻¹) (suc n) ⁻¹ ⟩
+          times (g ∙ g ⁻¹) (suc n)                ≡⟨ ap (times ◌ (suc n)) (cancel (g ⁻¹)) ⟩
+          times refl (suc n)                      ≡⟨ times-refl (suc n) ⟩
+          refl                                    ∎)))
+    (λ q → back-and-forth q)
+  where
+    back-and-forth : f g ∙ g ⁻¹ ≡ refl → f g ≡ g
+    back-and-forth q =>
+      right-unit (f g) ∙ ap (f g ∙ ◌) (cancel g ⁻¹) ∙ compPath-assoc (f g) (g ⁻¹) g ⁻¹
+        ∙ ap (◌∙ g) q
+        ∙ left-unit g ⁻¹

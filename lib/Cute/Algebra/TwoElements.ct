@@ -1,0 +1,168 @@
+open import Builtin.Path
+open import Builtin.Equiv
+open import Builtin.HLevel
+open import Builtin.Empty
+open import Builtin.Sum
+open import Builtin.Int
+open import Builtin.Nat
+open import Builtin.Unit
+open import Builtin.Bool
+open import Builtin.Integer
+open import Cute.Data.Division
+open import Cute.Data.Multiples
+open import Cute.HITs.Truncation
+open import Cute.HITs.Quotient
+open import Cute.Algebra.Monoid
+open import Cute.Algebra.Group
+open import Cute.Algebra.Homomorphism
+open import Cute.Algebra.Isomorphism
+open import Cute.Algebra.Modulo
+open import Cute.Algebra.Number
+open import Cute.Algebra.QuotientGroup
+open import Cute.Reasoning.Linear
+
+open ℤ
+
+-- Every element is the unit or `e`.
+Side {G : Group ℓ} (e x : Element G.monoid) : Type ℓ
+Side => x ≡ G.unit ⊎ x ≡ e
+
+-- A group with exactly two elements: the unit and one other.
+record TwoElements ℓ (G : Group ℓ) : Type ℓ where
+  other : Element G.monoid
+  other-is-not-unit : other ≢ G.unit
+  sides : (x : Element G.monoid) → Side {G} other x
+
+one-side {G : Group ℓ} (e : Element G.monoid) (d : e ≢ G.unit) (x : Element G.monoid) : isProp (Side {G} e x)
+one-side s t <= elim s
+  (left p) t <= elim t
+    (left p) (left q) => ap left (G.monoid.isSet-Element _ _ p q)
+    (left p) (right q) => absurd (d (q ⁻¹ ∙ p))
+  (right p) t <= elim t
+    (right p) (left q) => absurd (d (p ⁻¹ ∙ q))
+    (right p) (right q) => ap right (G.monoid.isSet-Element _ _ p q)
+
+two-elements {G : Group ℓ} (e : Element G.monoid) (d : e ≢ G.unit)
+  (s : (x : Element G.monoid) → Trunc (Side {G} e x))
+  : TwoElements G
+two-elements <= split
+  .other => e
+  .other-is-not-unit => d
+  .sides x => rec (one-side {G} e d x) (λ t → t) (s x)
+
+square-of-other {G : Group ℓ} (t : TwoElements G) : t.other · t.other ≡ G.unit
+square-of-other => decided (t.sides (t.other · t.other))
+  where
+    decided : Side {G} t.other (t.other · t.other) → t.other · t.other ≡ G.unit
+    decided s <= elim s
+      (left p) => p
+      (right p) => absurd (t.other-is-not-unit (cancel-left {G} t.other (p ∙ unit-right t.other ⁻¹)))
+
+sent {G : Group ℓ} {H : Group ℓ'} (s : TwoElements G) (t : TwoElements H) {x : Element G.monoid}
+  : Side {G} s.other x → Element H.monoid
+sent d <= elim d
+  (left p) => H.unit
+  (right p) => t.other
+
+matched {G : Group ℓ} {H : Group ℓ'} (s : TwoElements G) (t : TwoElements H) (x : Element G.monoid)
+  : Element H.monoid
+matched => sent s t (s.sides x)
+
+sent-unit {G : Group ℓ} {H : Group ℓ'} (s : TwoElements G) (t : TwoElements H)
+  : (d : Side {G} s.other G.unit) → sent s t d ≡ H.unit
+sent-unit d <= elim d
+  (left p) => refl
+  (right p) => absurd (s.other-is-not-unit (p ⁻¹))
+
+sent-other {G : Group ℓ} {H : Group ℓ'} (s : TwoElements G) (t : TwoElements H)
+  : (d : Side {G} s.other s.other) → sent s t d ≡ t.other
+sent-other d <= elim d
+  (left p) => absurd (s.other-is-not-unit p)
+  (right p) => refl
+
+matched-unit {G : Group ℓ} {H : Group ℓ'} (s : TwoElements G) (t : TwoElements H)
+  : matched s t G.unit ≡ H.unit
+matched-unit => sent-unit s t (s.sides G.unit)
+
+matched-other {G : Group ℓ} {H : Group ℓ'} (s : TwoElements G) (t : TwoElements H)
+  : matched s t s.other ≡ t.other
+matched-other => sent-other s t (s.sides s.other)
+
+-- What holds for the unit and for the other element holds for all.
+two-cases {G : Group ℓ} (s : TwoElements G) (P : Element G.monoid → Type ℓ') (u : P G.unit)
+  (o : P s.other)
+  (x : Element G.monoid)
+  : P x
+two-cases => decided (s.sides x)
+  where
+    decided : Side {G} s.other x → P x
+    decided d <= elim d
+      (left p) => subst P (p ⁻¹) u
+      (right p) => subst P (p ⁻¹) o
+
+matched-product {G : Group ℓ} {H : Group ℓ'} (s : TwoElements G) (t : TwoElements H)
+  : (x y : Element G.monoid) → matched s t (x · y) ≡ matched s t x · matched s t y
+matched-product =>
+  two-cases s (λ x → (y : Element G.monoid) → matched s t (x · y) ≡ matched s t x · matched s t y)
+    (λ y →
+      ap (matched s t) (unit-left y) ∙ unit-left (matched s t y) ⁻¹
+        ∙ ap (◌· matched s t y) (matched-unit s t ⁻¹))
+    (two-cases s (λ y → matched s t (s.other · y) ≡ matched s t s.other · matched s t y)
+       (ap (matched s t) (unit-right s.other) ∙ unit-right (matched s t s.other) ⁻¹
+          ∙ ap (matched s t s.other ·◌) (matched-unit s t ⁻¹))
+       (ap (matched s t) (square-of-other s) ∙ matched-unit s t ∙ square-of-other t ⁻¹
+          ∙ (λ i → matched-other s t (~ i) · matched-other s t (~ i))))
+
+matched-back {G : Group ℓ} {H : Group ℓ'} (s : TwoElements G) (t : TwoElements H)
+  : (x : Element G.monoid) → matched t s (matched s t x) ≡ x
+matched-back =>
+  two-cases s (λ x → matched t s (matched s t x) ≡ x)
+    (ap (matched t s) (matched-unit s t) ∙ matched-unit t s)
+    (ap (matched t s) (matched-other s t) ∙ matched-other t s)
+
+-- Any two groups with two elements are isomorphic.
+two-elements-isomorphism {G : Group ℓ} {H : Group ℓ'} (s : TwoElements G) (t : TwoElements H)
+  : Isomorphism G.monoid H.monoid
+two-elements-isomorphism <= split
+  .map => matched s t
+  .preserves-unit => matched-unit s t
+  .preserves-product => matched-product s t
+  .is-equivalence =>
+    isoToIsEquiv (matched s t) (matched t s) (matched-back t s) (matched-back s t)
+
+zero-or-one : (r : ℤ) → 0 ≤ r → r ≤ 1 → r ≡ 0 ⊎ r ≡ 1
+zero-or-one r low high <= elim r
+  (pos zero) low high => left refl
+  (pos (suc zero)) low high => right refl
+  (pos (suc (suc n))) low high => absurd high
+  (negsuc n) low high => absurd low
+
+modulo : ℤ → Element (integers-modulo 2).monoid
+modulo a => class a
+
+one-is-not-zero : modulo 1 ≢ modulo 0
+one-is-not-zero p =>
+  rec (λ x → absurd x)
+    (λ (u : fiber (◌* 2) (- 1 + 0)) →
+      absurd (linear (only-remainder 1 (1 , (⋆ , ⋆)) (0 , (⋆ , ⋆)) u.1 u.2)))
+    (same-class-alike (multiples 2) 1 0 p)
+
+either-remainder (a : ℤ) : Side {integers-modulo 2} (modulo 1) (modulo a)
+either-remainder =>
+  let whole = shares 1 a in
+  let r = a % 2 in
+  let q = a / 2 in
+  let apart : 2 * q ≡ - r + a = linear whole.1 in
+  let same : modulo r ≡ modulo a = λ i → related r a (inc (q , times-comm q 2 ∙ apart)) i in
+  sorted (zero-or-one r whole.2.1 whole.2.2) (same ⁻¹)
+  where
+    sorted : {r : ℤ} → r ≡ 0 ⊎ r ≡ 1 → modulo a ≡ modulo r → Side {integers-modulo 2} (modulo 1) (modulo a)
+    sorted s e <= elim s
+      (left p) e => left (e ∙ ap modulo p)
+      (right p) e => right (e ∙ ap modulo p)
+
+-- The integers modulo 2 have two elements.
+modulo-two : TwoElements (integers-modulo 2)
+modulo-two =>
+  two-elements (modulo 1) one-is-not-zero
+    (quotient-prop (λ x → squash) (λ a → inc (either-remainder a)))

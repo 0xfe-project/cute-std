@@ -1,0 +1,120 @@
+open import Builtin.Path
+open import Builtin.Nat
+open import Builtin.Int
+open import Builtin.Integer
+open import Cute.Data.IntegerLaws
+open import Cute.Data.Multiples
+open import Builtin.Discrete
+open import Cute.Algebra.Monoid
+open import Cute.Algebra.Group
+open import Cute.Algebra.Ring
+open import Cute.Reasoning.Path
+
+open ℤ
+
+-- The natural numbers under addition.
+nat-sum : Monoid 0
+nat-sum <= split
+  .Element => ℕ
+  .isSet-Element => isSet-Nat
+  .◌·◌ => ℕ.◌+◌
+  .unit => 0
+  .assoc => add-assoc
+  .unit-left n => refl
+  .unit-right => add-zero
+
+-- The natural numbers under multiplication.
+nat-product : Monoid 0
+nat-product <= split
+  .Element => ℕ
+  .isSet-Element => isSet-Nat
+  .◌·◌ => ℕ.◌*◌
+  .unit => 1
+  .assoc => mul-assoc
+  .unit-left => add-zero
+  .unit-right n => mul-comm n 1 ∙ add-zero n
+
+-- The integers under addition.
+additive-integers : AbelianGroup 0
+additive-integers <= split
+  .Element => ℤ
+  .isSet-Element => isSet-Int
+  .◌·◌ => ◌+◌
+  .unit => 0
+  .assoc => plus-assoc
+  .unit-left => zero-plus
+  .unit-right => plus-zero
+  .inverses => left-inverses -◌ neg-plus
+  .commutes => plus-comm
+
+integer-sum : Group 0
+integer-sum => additive-integers.group
+
+minus-plus (a b : ℤ) : - (a + b) ≡ - a + - b
+minus-plus => inverse-product {integer-sum} a b ∙ plus-comm (- b) (- a)
+
+times-plus : (a b c : ℤ) → a * (b + c) ≡ a * b + a * c
+times-plus a b c <= elim a
+  (pos n) b c =>
+    pos n * (b + c)       ≡⟨ times-pos n (b + c) ⟩
+    many n (b + c)        ≡⟨ many-plus n b c ⟩
+    many n b + many n c   ≡⟨ λ i → times-pos n b (~ i) + times-pos n c (~ i) ⟩
+    pos n * b + pos n * c ∎
+  (negsuc n) b c =>
+    negsuc n * (b + c)                  ≡⟨ times-negsuc n (b + c) ⟩
+    - many (suc n) (b + c)              ≡⟨ ap -◌ (many-plus (suc n) b c) ⟩
+    - (many (suc n) b + many (suc n) c) ≡⟨ minus-plus (many (suc n) b) (many (suc n) c) ⟩
+    - many (suc n) b + - many (suc n) c ≡⟨ λ i → times-negsuc n b (~ i) + times-negsuc n c (~ i) ⟩
+    negsuc n * b + negsuc n * c         ∎
+
+plus-times (a b c : ℤ) : (a + b) * c ≡ a * c + b * c
+plus-times =>
+  times-comm (a + b) c ∙ times-plus c a b ∙ (λ i → times-comm c a i + times-comm c b i)
+
+minus-times (a b : ℤ) : - a * b ≡ - (a * b)
+minus-times =>
+  inverse-unique {integer-sum.monoid} (plus-times (- a) a b ⁻¹ ∙ ap (◌* b) (neg-plus a) ∙ times-pos 0 b)
+    (inverse-right {integer-sum} (a * b))
+
+many-times : (n : ℕ) (b c : ℤ) → many n b * c ≡ many n (b * c)
+many-times n b c <= elim n
+  zero b c => times-pos 0 c
+  (suc n) b c => plus-times b (many n b) c ∙ ap (b * c + ◌) (many-times n b c)
+
+times-assoc : (a b c : ℤ) → a * b * c ≡ a * (b * c)
+times-assoc a b c <= elim a
+  (pos n) b c =>
+    pos n * b * c   ≡⟨ ap (◌* c) (times-pos n b) ⟩
+    many n b * c    ≡⟨ many-times n b c ⟩
+    many n (b * c)  ≡⟨ times-pos n (b * c) ⁻¹ ⟩
+    pos n * (b * c) ∎
+  (negsuc n) b c =>
+    negsuc n * b * c       ≡⟨ ap (◌* c) (times-negsuc n b) ⟩
+    - many (suc n) b * c   ≡⟨ minus-times (many (suc n) b) c ⟩
+    - (many (suc n) b * c) ≡⟨ ap -◌ (many-times (suc n) b c) ⟩
+    - many (suc n) (b * c) ≡⟨ times-negsuc n (b * c) ⁻¹ ⟩
+    negsuc n * (b * c)     ∎
+
+one-times (a : ℤ) : 1 * a ≡ a
+one-times => times-pos 1 a ∙ plus-zero a
+
+-- The integers under addition and multiplication.
+integers : CommutativeRing 0
+integers <= split
+  .Element => ℤ
+  .isSet-Element => isSet-Int
+  .◌+◌ => ◌+◌
+  .zero => 0
+  .plus-assoc => plus-assoc
+  .zero-plus => zero-plus
+  .plus-zero => plus-zero
+  .negatives => left-inverses -◌ neg-plus
+  .plus-commutes => plus-comm
+  .◌*◌ => ◌*◌
+  .one => 1
+  .times-assoc => times-assoc
+  .one-times => one-times
+  .times-one a => times-comm a 1 ∙ one-times a
+  .distribute-left => times-plus
+  .distribute-right => plus-times
+  .commutes => times-comm

@@ -1,0 +1,92 @@
+open import Builtin.Path
+open import Builtin.Nat
+open import Builtin.Empty
+open import Builtin.If
+open import Builtin.List
+open import Builtin.Sum
+open import Builtin.String
+open import Cute.Parsing.Signs
+open import Cute.Parsing.Characters
+open import Cute.Parsing.Reading
+open import Cute.Parsing.Rule
+open import Cute.Parsing.Parser
+open import Cute.Parsing.Described
+
+-- What `Cute.Parsing.Rule` computes from a grammar: its properties, its clashes, the signs it uses,
+-- and its reader. Each case calls the library function for that constructor
+
+seen-of-hole : (Γ : Holes) {A : Type 0} → In-hole Γ A → Seen
+seen-of-hole Γ h <= elim Γ h
+  no-holes h => absurd h
+  (with-hole name B Γ) (left f) => at-circle name
+  (with-hole name B Γ) (right h) => seen-of-hole Γ h
+
+seen-in : {Γ : Holes} {A : Type 0} → Shape Γ A → Seen
+seen-in g <= elim g
+  (one-token ts f) => read-one ts
+  (nothing x) => read-none
+  (what-of B f b) => seen-in b
+  (one-then-other B C f b c) => (in-sequence (seen-in b) (seen-in c)).1
+  (one-or-another a b) => (in-choice (seen-in a) (seen-in b)).1
+  (any-number B f b) => (again-and-again (seen-in b)).1
+  (within from to a) => bracketed from (seen-in a)
+  (at-hole h) => seen-of-hole _ h
+  (circle name a) => (in-circle name (seen-in a)).1
+
+clashes-in : {Γ : Holes} {A : Type 0} → Shape Γ A → List Clash
+clashes-in g <= elim g
+  (one-token ts f) => nil
+  (nothing x) => nil
+  (what-of B f b) => clashes-in b
+  (one-then-other B C f b c) =>
+    (in-sequence (seen-in b) (seen-in c)).2 ++ clashes-in b ++ clashes-in c
+  (one-or-another a b) => (in-choice (seen-in a) (seen-in b)).2 ++ clashes-in a ++ clashes-in b
+  (any-number B f b) => (again-and-again (seen-in b)).2 ++ clashes-in b
+  (within from to a) => clashes-in a
+  (at-hole h) => nil
+  (circle name a) => (in-circle name (seen-in a)).2 ++ clashes-in a
+
+lexis-in : {Γ : Holes} {A : Type 0} → Shape Γ A → Lexis
+lexis-in g <= elim g
+  (one-token ts f) => lexis ts nil nil nil
+  (nothing x) => no-lexis
+  (what-of B f b) => lexis-in b
+  (one-then-other B C f b c) => of-both (lexis-in b) (lexis-in c)
+  (one-or-another a b) => of-both (lexis-in a) (lexis-in b)
+  (any-number B f b) => lexis-in b
+  (within from to a) => of-both (lexis nil [ from ] [ to ] nil) (lexis-in a)
+  (at-hole h) => no-lexis
+  (circle name a) => lexis-in a
+
+data No-sides : Type 0 where
+  no-sides : No-sides
+
+Sides : Holes → Type 0
+Sides Γ <= elim Γ
+  no-holes => No-sides
+  (with-hole name B Γ) => Side B × Sides Γ
+
+as-rule {A : Type 0} (a : Side A) : Rule A
+as-rule => part (read-one nil) (λ u → no-lexis) (λ seek → a)
+
+side-in-hole {A : Type 0} (seek : Seek) : (Γ : Holes) → Sides Γ → In-hole Γ A → Side A
+side-in-hole Γ hs h <= elim Γ h
+  no-holes hs h => absurd h
+  (with-hole name B Γ) (a , hs) (left f) => made-of (f <$> as-rule a) seek
+  (with-hole name B Γ) (a , hs) (right h) => side-in-hole seek Γ hs h
+
+made-in (seek : Seek) : {Γ : Holes} {A : Type 0} → Shape Γ A → Sides Γ → Side A
+made-in g hs <= elim g
+  (one-token ts f) hs => made-of (f <$> one-of ts nil) seek
+  (nothing x) hs => made-of (nothing-but x) seek
+  (what-of B f b) hs => made-of (f <$> as-rule (made-in seek b hs)) seek
+  (one-then-other B C f b c) hs => made-of (together f (as-rule (made-in seek b hs)) (as-rule (made-in seek c hs))) seek
+  (one-or-another a b) hs => side-one-or-other seek (made-in seek a hs) (made-in seek b hs)
+  (any-number B f b) hs => side-giving (given f) (side-many seek (made-in seek b hs))
+  (within from to a) hs => made-of (enclosing from to (as-rule (made-in seek a hs))) seek
+  (at-hole h) hs => side-in-hole seek _ hs h
+  (circle name a) hs => side-turned (λ h → made-in seek a (h , hs))
+
+-- A grammar written as data, turned into a rule of the library.
+written {A : Type 0} (g : Shape no-holes A) : Part A (clashes-in g)
+written => part (seen-in g) (λ u → lexis-in g) (λ seek → made-in seek g no-sides)

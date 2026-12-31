@@ -1,0 +1,5 @@
+open import Cute.HITs.Pushout
+
+-- All points of A, all points of B, and a line from each point of A to each point of B.
+Join (A : Type ℓ) (B : Type ℓ') : Type (ℓ ⊔ ℓ')
+Join => Pushout {A × B} {A} {B} (◌.1) (◌.2)

@@ -1,0 +1,132 @@
+open import Builtin.Path
+open import Builtin.Nat
+open import Builtin.Int
+open import Builtin.Bool
+open import Builtin.Empty
+open import Builtin.Integer
+
+open ℤ
+
+add-assoc : (a b c : ℕ) → a ℕ.+ b ℕ.+ c ≡ a ℕ.+ (b ℕ.+ c)
+add-assoc a b c <= elim a
+  zero b c => refl
+  (suc a) b c => ap suc (add-assoc a b c)
+
+subNat-zero : (m : ℕ) → subNat m 0 ≡ pos m
+subNat-zero m <= elim m
+  zero => refl
+  (suc m) => refl
+
+subNat-pos : (m n k : ℕ) → subNat m n + pos k ≡ subNat (m ℕ.+ k) n
+subNat-pos m n k <= elim m n
+  zero zero k => subNat-zero k ⁻¹
+  zero (suc n) k => refl
+  (suc m) zero k => refl
+  (suc m) (suc n) k => subNat-pos m n k
+
+subNat-neg : (m n k : ℕ) → subNat m n + negsuc k ≡ subNat m (suc (n ℕ.+ k))
+subNat-neg m n k <= elim m n
+  zero zero k => refl
+  zero (suc n) k => refl
+  (suc m) zero k => refl
+  (suc m) (suc n) k => subNat-neg m n k
+
+plus-comm : (a b : ℤ) → a + b ≡ b + a
+plus-comm a b <= elim a b
+  (pos m) (pos n) => ap pos (add-comm m n)
+  (pos m) (negsuc n) => refl
+  (negsuc m) (pos n) => refl
+  (negsuc m) (negsuc n) => ap (negsuc (suc ◌)) (add-comm m n)
+
+plus-assoc : (a b c : ℤ) → a + b + c ≡ a + (b + c)
+plus-assoc a b c <= elim a b c
+  (pos m) (pos n) (pos k) => ap pos (add-assoc m n k)
+  (pos m) (pos n) (negsuc k) =>
+    ap (subNat ◌ (suc k)) (add-comm m n)
+      ∙ subNat-pos n (suc k) m ⁻¹
+      ∙ plus-comm (subNat n (suc k)) (pos m)
+  (pos m) (negsuc n) (pos k) =>
+    subNat-pos m (suc n) k
+      ∙ ap (subNat ◌ (suc n)) (add-comm m k)
+      ∙ subNat-pos k (suc n) m ⁻¹
+      ∙ plus-comm (subNat k (suc n)) (pos m)
+  (pos m) (negsuc n) (negsuc k) => subNat-neg m (suc n) k
+  (negsuc m) (pos n) (pos k) => subNat-pos n (suc m) k
+  (negsuc m) (pos n) (negsuc k) =>
+    subNat-neg n (suc m) k
+      ∙ ap (λ x → subNat n (suc (suc x))) (add-comm m k)
+      ∙ subNat-neg n (suc k) m ⁻¹
+      ∙ plus-comm (subNat n (suc k)) (negsuc m)
+  (negsuc m) (negsuc n) (pos k) =>
+    ap (λ x → subNat k (suc (suc x))) (add-comm m n)
+      ∙ subNat-neg k (suc n) m ⁻¹
+      ∙ plus-comm (subNat k (suc n)) (negsuc m)
+  (negsuc m) (negsuc n) (negsuc k) =>
+    ap (λ x → negsuc (suc x)) (ap suc (add-assoc m n k) ∙ add-suc m (n ℕ.+ k) ⁻¹)
+
+plus-zero : (a : ℤ) → a + 0 ≡ a
+plus-zero a <= elim a
+  (pos n) => ap pos (add-zero n)
+  (negsuc n) => refl
+
+zero-plus : (a : ℤ) → 0 + a ≡ a
+zero-plus a <= elim a
+  (pos n) => refl
+  (negsuc n) => refl
+
+subNat-self : (n : ℕ) → subNat n n ≡ 0
+subNat-self n <= elim n
+  zero => refl
+  (suc n) => subNat-self n
+
+neg-plus : (a : ℤ) → - a + a ≡ 0
+neg-plus a <= elim a
+  (pos zero) => refl
+  (pos (suc n)) => subNat-self n
+  (negsuc n) => subNat-self n
+
+plus-swap (a b c d : ℤ) : a + b + (c + d) ≡ a + c + (b + d)
+plus-swap =>
+  plus-assoc a b (c + d)
+    ∙ ap (a + ◌)
+        (plus-assoc b c d ⁻¹ ∙ ap (◌ + d) (plus-comm b c) ∙ plus-assoc c b d)
+    ∙ plus-assoc a c (b + d) ⁻¹
+
+plus-cancel (a b c : ℤ) (p : a + c ≡ b + c) : a ≡ b
+plus-cancel =>
+  let undo : (x : ℤ) → x + c + - c ≡ x =
+    λ x →
+      plus-assoc x c (- c)
+        ∙ ap (x + ◌) (plus-comm c (- c) ∙ neg-plus c)
+        ∙ plus-zero x in
+  undo a ⁻¹ ∙ ap (◌ + - c) p ∙ undo b
+
+leNat-gap : (a b : ℕ) → isTrue (a ℕ.≤? b) → (k : ℕ) × a ℕ.+ k ≡ b
+leNat-gap a b p <= elim a b
+  zero b p => (b , refl)
+  (suc a) zero p => absurd p
+  (suc a) (suc b) p =>
+    let rest = leNat-gap a b p in (rest.1 , ap suc rest.2)
+
+subNat-gap : (n k : ℕ) → subNat (n ℕ.+ k) n ≡ pos k
+subNat-gap n k <= elim n
+  zero k => subNat-zero k
+  (suc n) k => subNat-gap n k
+
+subNat-below : (n k : ℕ) → subNat k (suc (n ℕ.+ k)) ≡ negsuc n
+subNat-below n k <= elim k
+  n zero => ap (λ m → subNat 0 (suc m)) (add-zero n)
+  n (suc k) => ap (λ m → subNat (suc k) (suc m)) (add-suc n k) ∙ subNat-below n k
+
+Gap (a b : ℤ) : Type 0
+Gap => (k : ℕ) × a + pos k ≡ b
+
+le-gap : (a b : ℤ) → a ≤ b → Gap a b
+le-gap a b p <= elim a b
+  (pos a) (pos b) p =>
+    let rest = leNat-gap a b p in (rest.1 , ap pos rest.2)
+  (pos a) (negsuc b) p => absurd p
+  (negsuc a) (pos b) p => (suc a ℕ.+ b , subNat-gap (suc a) b)
+  (negsuc a) (negsuc b) p =>
+    let rest = leNat-gap b a p in
+    (rest.1 , ap (λ n → subNat rest.1 (suc n)) (rest.2 ⁻¹) ∙ subNat-below b rest.1)

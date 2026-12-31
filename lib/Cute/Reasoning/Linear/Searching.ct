@@ -1,0 +1,262 @@
+open import Builtin.Path
+open import Builtin.Nat
+open import Builtin.Int
+open import Builtin.Integer
+open import Cute.Data.IntegerLaws
+open import Builtin.Order
+open import Builtin.Bool
+open import Builtin.Sum
+open import Builtin.If
+open import Builtin.List
+open import Builtin.Maybe
+open import Cute.Reasoning.Linear.Checking
+
+open ℕ
+
+namespace Searching where
+
+  base : ℕ
+  base => 1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+
+  half : ℕ
+  half => 500000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+
+  data Origin : Type 0 where
+    fact-at : (weight : ℕ) → Origin
+    combined-from : (m : ℕ) (p : Origin) (n : ℕ) (q : Origin) → Origin
+    cut : (divisor : ℕ) (upper : Linear) (below : Origin) → Origin
+
+  -- `most` is an upper bound on all coefficients. `sum` is the left side minus the right side, packed
+  -- into a single number with `half` added at each place to keep it positive.
+  data Row : Type 0 where
+    row : (most sum : ℕ) (from : Origin) → Row
+
+  data Rows : Type 0 where
+    contradictory : (from : Origin) → Rows
+    remaining : (left-out : Bool) (rows : List Row) → Rows
+
+  length : {A : Type 0} → List A → ℕ
+  length as <= elim as
+    nil => 0
+    (a ∷ as) => 1 + length as
+
+  data Split : Type 0 where
+    split-by : (lefts rights : List (ℕ × Row)) (level : List Row) → Split
+
+  placed (place : ℕ) : Row → Split → Split
+  placed (row s u o) (split-by lefts rights level) =>
+    let m = u / place % base in
+    if m ≟ half then split-by lefts rights (row s u o ∷ level)
+    else if half ≤? m then split-by ((m ∸ half , row s u o) ∷ lefts) rights level
+    else split-by lefts ((half ∸ m , row s u o) ∷ rights) level
+
+  divided (place : ℕ) : List Row → Split
+  divided rs <= elim rs
+    nil => split-by nil nil nil
+    (r ∷ rs) => placed place r (divided place rs)
+
+  growth : Split → ℕ
+  growth (split-by lefts rights level) =>
+    let m = length lefts in let n = length rights in (m * n) ∸ (m + n)
+
+  data Choice : Type 0 where
+    choice : (place : ℕ) (cost : ℕ) (parts : Split) → Choice
+
+  cheaper (rows : List Row) : List ℕ → Choice → Choice
+  cheaper ps best <= elim ps
+    nil best => best
+    (p ∷ ps) (choice place cost parts) =>
+      if cost ≟ 0 then choice place cost parts
+      else
+        let other = divided p rows in
+        let least = growth other in
+        if cost ≤? least then cheaper rows ps (choice place cost parts)
+        else cheaper rows ps (choice p least other)
+
+  without (place : ℕ) : List ℕ → List ℕ
+  without ps <= elim ps
+    nil => nil
+    (p ∷ ps) => if p ≟ place then ps else (p ∷ without place ps)
+
+  common : ℕ → ℕ → ℕ → ℕ
+  common fuel a b <= elim fuel
+    zero a b => a
+    (suc fuel) a b => if b ≟ 0 then a else common fuel b (a % b)
+
+  crossed (middle : ℕ) : ℕ → Row → ℕ → Row → Row
+  crossed m (row s u o) n (row t v o') =>
+    if m ≟ n then row (s + t) ((u + v) ∸ middle) (combined-from 1 o 1 o')
+    else
+      let g = common (suc m) m n in
+      let p = n / g in
+      let q = m / g in
+      row (p * s + q * t) ((p * u + q * v) ∸ (((p + q) ∸ 1) * middle)) (combined-from p o q o')
+
+  told (middle : ℕ) (left-out : Bool) (rows : List Row) : Row → Rows
+  told (row s u o) =>
+    if half ≤? s then remaining true rows
+    else if u / base ≟ middle / base
+      then (if suc half ≤? u % base then contradictory o else remaining left-out rows)
+      else remaining left-out (row s u o ∷ rows)
+
+  telling (middle : ℕ) (tightened : Row → Row) (r : Row) : Rows → Rows
+  telling x <= elim x
+    (contradictory o) => contradictory o
+    (remaining left-out rows) => told middle left-out rows (tightened r)
+
+  crossed-with (middle : ℕ) (tightened : Row → Row) (m : ℕ) (r : Row)
+    : List (ℕ × Row) → Rows → Rows
+  crossed-with qs others <= elim qs
+    nil others => others
+    ((n , q) ∷ qs) others =>
+      telling middle tightened (crossed middle m r n q)
+        (crossed-with middle tightened m r qs others)
+
+  all-crossed (middle : ℕ) (tightened : Row → Row) (rights : List (ℕ × Row))
+    : List (ℕ × Row) → Rows → Rows
+  all-crossed ps others <= elim ps
+    nil others => others
+    ((m , p) ∷ ps) others =>
+      crossed-with middle tightened m p rights
+        (all-crossed middle tightened rights ps others)
+
+  most-rows : ℕ
+  most-rows => 4000
+
+  -- The result found, and whether any rows were dropped on the way.
+  Outcome : Type 0 → Type 0
+  Outcome A => Maybe A × Bool
+
+  going-on (again : List Row → Outcome Origin) : Rows → Outcome Origin
+  going-on r <= elim r
+    (contradictory o) => (some o , false)
+    (remaining left-out rows) =>
+      if length rows ≤? most-rows
+      then (let next = again rows in (next.1 , left-out ∨ next.2))
+      else (none , left-out)
+
+  eliminating (again : List ℕ → List Row → Outcome Origin) (middle : ℕ)
+    (tightened : Row → Row) (places : List ℕ)
+    : Choice → Outcome Origin
+  eliminating (choice place cost (split-by lefts rights level)) =>
+    going-on (again (without place places))
+      (all-crossed middle tightened rights lefts (remaining false level))
+
+  eliminated (middle : ℕ) (tightened : Row → Row) : ℕ → List ℕ → List Row → Outcome Origin
+  eliminated fuel places rows <= elim fuel places
+    zero places rows => (none , false)
+    (suc fuel) nil rows => (none , false)
+    (suc fuel) (p ∷ ps) rows =>
+      let first = divided p rows in
+      eliminating (eliminated middle tightened fuel) middle tightened (p ∷ ps)
+        (cheaper rows ps (choice p (growth first) first))
+
+  places-of : ℕ → ℕ → List ℕ
+  places-of n place <= elim n
+    zero place => nil
+    (suc n) place => place ∷ places-of n (place * base)
+
+  power : ℕ → ℕ
+  power k <= elim k
+    zero => 1
+    (suc k) => base * power k
+
+  Shape : Type 0
+  Shape => ℕ × ℕ × ℕ
+
+  rescaled : ℤ → Shape → Shape
+  rescaled x s <= elim x
+    (pos n) (p , m , s) => (n * p , n * m , n * s)
+    (negsuc n) (p , m , s) => (suc n * m , suc n * p , suc n * s)
+
+  both-shapes : Shape → Shape → Shape
+  both-shapes (p , m , s) (q , n , t) => (p + q , m + n , s + t)
+
+  shape-of : Linear → Shape
+  shape-of l <= elim l
+    (atom k) => (power (suc k) , 0 , 1)
+    (constant n) => rescaled n (1 , 0 , 1)
+    (sum a b) => both-shapes (shape-of a) (shape-of b)
+    (opposite a) => rescaled (negsuc 0) (shape-of a)
+    (scaled c a) => rescaled c (shape-of a)
+    (scaled-by a c) => rescaled c (shape-of a)
+
+  row-from (middle place : ℕ) : Shape → Shape → Row
+  row-from (p , m , s) (q , n , t) => row (suc (s + t)) ((middle + (p + n)) ∸ (q + m)) (fact-at place)
+
+  rows-of (middle : ℕ) (tightened : Row → Row) : List Fact → ℕ → Rows
+  rows-of fs place <= elim fs
+    nil place => remaining false nil
+    (f ∷ fs) place =>
+      telling middle tightened (row-from middle place (shape-of f.1) (shape-of f.2))
+        (rows-of middle tightened fs (place * base))
+
+  middle-of : List ℕ → ℕ
+  middle-of places <= elim places
+    nil => half
+    (place ∷ places) => half * place + middle-of places
+
+  divisor-of (u : ℕ) : List ℕ → ℕ
+  divisor-of places <= elim places
+    nil => 0
+    (place ∷ places) =>
+      let m = u / place % base in
+      let d = (m ∸ half) + (half ∸ m) in
+      common (suc d) d (divisor-of u places)
+
+  lowered (s u g : ℕ) (o : Origin) : List ℕ → ℕ → (sum : ℕ) → Linear → Row
+  lowered places k v upper <= elim places
+    nil k v upper => row s v (cut g upper o)
+    (place ∷ places) k v upper =>
+      let m = u / place % base in
+      if m ≟ half then lowered s u g o places (suc k) v upper
+      else if half ≤? m
+        then (let f = (m ∸ half) / g in
+          lowered s u g o places (suc k) (v + f * place) (sum upper (scaled (negNat f) (atom k))))
+        else let f = (half ∸ m) / g in
+          lowered s u g o places (suc k) (v ∸ (f * place)) (sum upper (scaled (pos f) (atom k)))
+
+  rounded (middle : ℕ) (places : List ℕ) : Row → Row
+  rounded (row s u o) =>
+    let g = divisor-of u places in
+    let m = u % base in
+    if g ≤? 1 then row s u o
+    else if ((m ∸ half) + (half ∸ m)) % g ≟ 0 then row s u o
+    else if m ≤? half
+      then (let c = (half ∸ m) / g in lowered s u g o places 0 (middle ∸ c) (constant (pos c)))
+      else let c = ((m ∸ half) + (g ∸ 1)) / g in
+        lowered s u g o places 0 (middle + c) (constant (negNat c))
+
+  as-is : Row → Row
+  as-is r => r
+
+  highest : Linear → ℕ
+  highest l <= elim l
+    (atom k) => suc k
+    (constant n) => 0
+    (sum a b) => let n = highest b in let m = highest a in if m ≤? n then n else m
+    (opposite a) => highest a
+    (scaled c a) => highest a
+    (scaled-by a c) => highest a
+
+  atoms-in : List Fact → ℕ
+  atoms-in fs <= elim fs
+    nil => 0
+    ((a , b) ∷ fs) => let n = highest (sum a b) in let m = atoms-in fs in if m ≤? n then n else m
+
+  refutation (rounding : Bool) (facts : List Fact) : Outcome Origin
+  refutation =>
+    let n = atoms-in facts in
+    let places = places-of n base in
+    let middle = middle-of places in
+    let tightened : Row → Row = if rounding then rounded middle places else as-is in
+    going-on (eliminated middle tightened (length places) places)
+      (rows-of middle tightened facts 1)
+
+  digits (w : ℕ) : List Fact → List ℕ
+  digits fs => split fs w
+    where
+      split : List Fact → ℕ → List ℕ
+      split fs w <= elim fs
+        nil w => nil
+        (f ∷ fs) w => w % base ∷ split fs (w / base)

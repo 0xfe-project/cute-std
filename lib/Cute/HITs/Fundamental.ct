@@ -1,0 +1,87 @@
+open import Builtin.Path
+open import Builtin.Nat
+open import Builtin.Equiv
+open import Builtin.Int
+open import Builtin.Discrete
+open import Cute.HITs.Circle
+open import Cute.Univalence
+
+forward : ℕ → LoopS1
+forward n <= elim n
+  zero => refl
+  (suc n) => forward n ∙ loop
+
+backward : ℕ → LoopS1
+backward n <= elim n
+  zero => loop ⁻¹
+  (suc n) => backward n ∙ loop ⁻¹
+
+turns : ℤ → LoopS1
+turns x <= elim x
+  (pos n) => forward n
+  (negsuc n) => backward n
+
+turns-square : (n : ℤ) → PathP (base ≡ loop ◌) (turns (predInt n)) (turns n)
+turns-square n <= elim n
+  (pos zero) => λ i j → loop (i ∨ ~ j)
+  (pos (suc n)) =>
+    λ i j → hfill (λ k → [ j = 0 ↦ base | j = 1 ↦ loop k ]) (turns (pos n) j) i
+  (negsuc n) i j <= box k
+    i = 1 ↦ turns (negsuc n) j
+    j = 0 ↦ base
+    j = 1 ↦ loop (i ∨ ~ k)
+    ──────────────────────────
+    turns (negsuc n) j
+
+encode (x : S1) (p : base ≡ x) : helix x
+encode => transp (λ i → helix (p i)) 0 0
+
+decode : (x : S1) → helix x → base ≡ x
+decode x n <= elim x
+  base n => turns n
+  (loop i) y j <= box k
+    i = 0 ↦ turns (predSuc y k) j
+    i = 1 ↦ turns y j
+    j = 0 ↦ base
+    j = 1 ↦ loop i
+    ─────────────────────────────
+    turns-square (unglue y) i j
+
+decode-encode (x : S1) (p : base ≡ x) : decode x (encode x p) ≡ p
+decode-encode => J {S1} {base} (λ y q → decode y (encode y q) ≡ q) refl p
+
+winding-onward (p : LoopS1) : winding (p ∙ loop) ≡ sucInt (winding p)
+winding-onward => subst-compPath helix p loop 0 ∙ uaBeta sucEquiv (winding p)
+
+helix-back (n : ℤ) : subst helix (loop ⁻¹) n ≡ predInt n
+helix-back =>
+  ap (subst helix (loop ⁻¹))
+    ((uaBeta sucEquiv (predInt n) ∙ sucPred n) ⁻¹)
+    ∙ subst-back helix loop (predInt n)
+
+winding-back (p : LoopS1) : winding (p ∙ loop ⁻¹) ≡ predInt (winding p)
+winding-back => subst-compPath helix p (loop ⁻¹) 0 ∙ helix-back (winding p)
+
+winding-forward : (n : ℕ) → winding (forward n) ≡ pos n
+winding-forward n <= elim n
+  zero => refl
+  (suc n) => winding-onward (forward n) ∙ ap sucInt (winding-forward n)
+
+winding-backward : (n : ℕ) → winding (backward n) ≡ negsuc n
+winding-backward n <= elim n
+  zero => refl
+  (suc n) => winding-back (backward n) ∙ ap predInt (winding-backward n)
+
+winding-turns : (n : ℤ) → winding (turns n) ≡ n
+winding-turns n <= elim n
+  (pos n) => winding-forward n
+  (negsuc n) => winding-backward n
+
+loops-are-integers : LoopS1 ≃ ℤ
+loops-are-integers => isoToEquiv winding turns winding-turns (decode-encode base)
+
+LoopS1-is-Int : LoopS1 ≡ ℤ
+LoopS1-is-Int => ua loops-are-integers
+
+isSet-LoopS1 : isSet LoopS1
+isSet-LoopS1 => transp (λ i → isSet (LoopS1-is-Int (~ i))) 0 isSet-Int

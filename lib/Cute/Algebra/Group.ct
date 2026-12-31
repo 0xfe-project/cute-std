@@ -1,0 +1,76 @@
+open import Builtin.Path
+open import Cute.Algebra.Monoid
+
+-- A monoid in which every element has an inverse.
+record Group ℓ : Type (ℓ + 1) where
+  include Monoid as monoid
+  inverses : Inverses monoid
+
+-- A group with a commutative operation.
+record AbelianGroup ℓ : Type (ℓ + 1) where
+  include Group as group
+  commutes : Commutative group.monoid
+
+-- The group given by a monoid with inverses.
+group-of (M : Monoid ℓ) (p : Inverses M) : Group ℓ
+group-of <= split
+  .Element => M.Element
+  .isSet-Element => M.isSet-Element
+  .◌·◌ => M.◌·◌
+  .unit => M.unit
+  .assoc => M.assoc
+  .unit-left => M.unit-left
+  .unit-right => M.unit-right
+  .inverses => p
+
+inverse {G : Group ℓ} (x : Element G.monoid) : Element G.monoid
+inverse => (G.inverses x).element
+
+inverse-left {G : Group ℓ} (x : Element G.monoid) : inverse x · x ≡ G.unit
+inverse-left => (G.inverses x).on-left
+
+inverse-right {G : Group ℓ} (x : Element G.monoid) : x · inverse x ≡ G.unit
+inverse-right => (G.inverses x).on-right
+
+-- Left inverses are enough: `inv (inv x)` is a left inverse of `inv x`, and `x`
+-- is a right inverse, so they are equal.
+left-inverses {M : Monoid ℓ} (inv : Element M → Element M)
+  (p : (x : Element M) → inv x · x ≡ unit M)
+  : Inverses M
+left-inverses x <= split
+  x .element => inv x
+  x .on-left => p x
+  x .on-right => ap (◌· inv x) (inverse-unique (p (inv x)) (p x)) ⁻¹ ∙ p (inv x)
+
+undo-left {G : Group ℓ} (x y : Element G.monoid) : inverse x · (x · y) ≡ y
+undo-left => assoc (inverse x) x y ⁻¹ ∙ ap (◌· y) (inverse-left x) ∙ unit-left y
+
+redo-left {G : Group ℓ} (x y : Element G.monoid) : x · (inverse x · y) ≡ y
+redo-left => assoc x (inverse x) y ⁻¹ ∙ ap (◌· y) (inverse-right x) ∙ unit-left y
+
+undo-right {G : Group ℓ} (x y : Element G.monoid) : x · y · inverse y ≡ x
+undo-right => assoc x y (inverse y) ∙ ap (x ·◌) (inverse-right y) ∙ unit-right x
+
+redo-right {G : Group ℓ} (x y : Element G.monoid) : x · inverse y · y ≡ x
+redo-right => assoc x (inverse y) y ∙ ap (x ·◌) (inverse-left y) ∙ unit-right x
+
+cancel-left {G : Group ℓ} (x : Element G.monoid) {y z : Element G.monoid} (p : x · y ≡ x · z)
+  : y ≡ z
+cancel-left => undo-left x y ⁻¹ ∙ ap (inverse x ·◌) p ∙ undo-left x z
+
+cancel-right {G : Group ℓ} {x y : Element G.monoid} (z : Element G.monoid) (p : x · z ≡ y · z)
+  : x ≡ y
+cancel-right => undo-right x z ⁻¹ ∙ ap (◌· inverse z) p ∙ undo-right y z
+
+inverse-unit (G : Group ℓ) : inverse G.unit ≡ G.unit
+inverse-unit => unit-right (inverse G.unit) ⁻¹ ∙ inverse-left G.unit
+
+inverse-inverse {G : Group ℓ} (x : Element G.monoid) : inverse (inverse x) ≡ x
+inverse-inverse => inverse-unique (inverse-left (inverse x)) (inverse-left x)
+
+-- The inverse of a product is the product of the inverses, in reverse order.
+inverse-product {G : Group ℓ} (x y : Element G.monoid)
+  : inverse (x · y) ≡ inverse y · inverse x
+inverse-product =>
+  inverse-unique (inverse-left (x · y))
+    (assoc x y (inverse y · inverse x) ∙ ap (x ·◌) (redo-left y (inverse x)) ∙ inverse-right x)

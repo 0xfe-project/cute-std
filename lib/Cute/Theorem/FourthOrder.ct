@@ -1,0 +1,152 @@
+open import Builtin.Path
+open import Builtin.HLevel
+open import Cute.HITs.Circle
+open import Cute.HITs.Suspension
+open import Cute.Theorem.Twist
+open import Cute.Theorem.Sign
+open import Cute.Theorem.FourthGroup
+
+Double {A : Type ℓ} (a : A) : Type ℓ
+Double => Path (a ≡ a) refl refl
+
+-- Reversing one direction of a double loop is the same as reversing the other.
+reversals {A : Type ℓ} {a : A} (w : Double a) : Path (Double a) (λ i j → w i (~ j)) (λ i j → w (~ i) j)
+reversals =>
+  ◌∙◌ {Double a} {λ i j → w i (~ j)} {λ i j → w (~ j) (~ i)} {λ i j → w (~ i) j}
+    (λ n i j → flips w (~ n) (~ i) (~ j)) (λ n i j → flips w (~ n) j (~ i))
+
+reversals-refl {A : Type ℓ} {a : A} : reversals (refl {a ≡ a} {refl}) ≡ refl
+reversals-refl =>
+  ap (λ (e : Path (Double a) refl refl) → ◌∙◌ {Double a} (λ n i j → e (~ n) (~ i) (~ j)) (λ n i j → e (~ n) j (~ i)))
+    (transportRefl {Flips (refl {A} {a}) refl} refl)
+    ∙ compPath-filler refl refl ⁻¹
+
+triple-reversals {A : Type ℓ} {a : A} (q : Path (Double a) refl refl)
+  : Path (Path (Double a) refl refl) (λ i j k → q i j (~ k)) (λ i j k → q i (~ j) k)
+triple-reversals n i <= box m
+  i = 0 ↦ reversals-refl {A} {a} m n
+  i = 1 ↦ reversals-refl {A} {a} m n
+  n = 0 ↦ λ j k → q i j (~ k)
+  n = 1 ↦ λ j k → q i (~ j) k
+  ──────────────────────────────────
+  reversals (q i) n
+
+triple-reversals-refl {A : Type ℓ} {a : A} : triple-reversals (refl {Double a} {refl}) ≡ refl
+triple-reversals-refl v n i <= box m
+  i = 0 ↦ reversals-refl {A} {a} m n
+  i = 1 ↦ reversals-refl {A} {a} m n
+  n = 0 ↦ refl
+  n = 1 ↦ refl
+  v = 1 ↦ reversals-refl {A} {a} m n
+  ──────────────────────────────────
+  reversals (refl {a ≡ a} {refl}) n
+
+quadruple-reversals {A : Type ℓ} {a : A} (q : Path (Path (Double a) refl refl) refl refl)
+  : Path (Path (Path (Double a) refl refl) refl refl) (λ i j k l → q i j k (~ l)) (λ i j k l → q i j (~ k) l)
+quadruple-reversals n i <= box m
+  i = 0 ↦ triple-reversals-refl {A} {a} m n
+  i = 1 ↦ triple-reversals-refl {A} {a} m n
+  n = 0 ↦ λ j k l → q i j k (~ l)
+  n = 1 ↦ λ j k l → q i j (~ k) l
+  ─────────────────────────────────────────
+  triple-reversals (q i) n
+
+-- So reversing the innermost direction of a loop of dimension four gives its inverse.
+innermost {A : Type ℓ} {a : A} (q : Path (Path (Double a) refl refl) refl refl)
+  : Path (Path (Path (Double a) refl refl) refl refl) (λ i j k l → q i j k (~ l)) (q ⁻¹)
+innermost =>
+  quadruple-reversals q ∙ triple-reversals {a ≡ a} {refl} q ∙ reversals {Double a} {refl} q
+
+third-innermost {A : Type ℓ} {a : A} (q : Path (Double a) refl refl)
+  : Path (Path (Double a) refl refl) (λ i j k → q i j (~ k)) (q ⁻¹)
+third-innermost => triple-reversals q ∙ reversals {a ≡ a} {refl} q
+
+-- Two squares with the same boundary, glued along it.
+difference {A : Type ℓ} {a b c d : A} {l : a ≡ c} {r : b ≡ d} {f : a ≡ b} {g : c ≡ d}
+  (s u : PathP (λ i → l i ≡ r i) f g)
+  : Double a
+difference i j <= box m
+  i = 0 ↦ u 0 (j ∧ ~ m)
+  i = 1 ↦ u (~ m) (j ∧ ~ m)
+  j = 0 ↦ u (i ∧ ~ m) 0
+  j = 1 ↦ u (i ∧ ~ m) (~ m)
+  ─────────────────────────
+  s i j
+
+sphere-is-difference {A : Type ℓ} {a : A} {q : a ≡ a} (s : Doubled q)
+  : sphere s ≡ difference {_} {_} {_} {_} {_} {q} {q} {q} {q} s (along-itself q)
+sphere-is-difference => refl
+
+-- Turning both squares by half a turn turns their difference, and moves it from one corner to the other.
+half-turn {A : Type ℓ} {a b c d : A} {l : a ≡ c} {r : b ≡ d} {f : a ≡ b} {g : c ≡ d}
+  (s u : PathP (λ i → l i ≡ r i) f g)
+  : PathP (λ m → Double (u (~ m) (~ m)))
+      (difference {_} {_} {_} {_} {_} {r ⁻¹} {l ⁻¹} {g ⁻¹} {f ⁻¹} (λ i j → s (~ i) (~ j)) (λ i j → u (~ i) (~ j)))
+      (λ i j → difference {_} {_} {_} {_} {_} {l} {r} {f} {g} s u (~ i) (~ j))
+half-turn =>
+  transp
+    (λ n →
+      (s : PathP (λ i → u (i ∧ n) 0 ≡ u (i ∧ n) n) (λ j → u 0 (j ∧ n)) (λ j → u n (j ∧ n)))
+        → PathP (λ m → Double (u (~ m ∧ n) (~ m ∧ n)))
+            (difference {_} {_} {_} {_} {_} {λ i → u (~ i ∧ n) n} {λ i → u (~ i ∧ n) 0} {λ j → u n (~ j ∧ n)} {λ j → u 0 (~ j ∧ n)}
+               (λ i j → s (~ i) (~ j)) (λ i j → u (~ i ∧ n) (~ j ∧ n)))
+            (λ i j →
+              difference {_} {_} {_} {_} {_} {λ i → u (i ∧ n) 0} {λ i → u (i ∧ n) n} {λ j → u 0 (j ∧ n)} {λ j → u n (j ∧ n)}
+                s (λ i j → u (i ∧ n) (j ∧ n)) (~ i) (~ j)))
+    0 (λ s → refl) s
+
+-- In a loop space, a double loop does not change when its base point moves along a loop.
+unmoved {A : Type ℓ} {a : A} (w : Double (refl {A} {a})) (d : Double a)
+  : PathP (λ m → Double (d m)) w w
+unmoved =>
+  subst (λ (e : Double a) → PathP (λ m → Double (e m)) w w) (after-refl d)
+    (λ m i j → after d (w i j) m)
+  where
+    after-refl : (d : Double a) → after d refl ≡ d
+    after-refl d n i k <= box m
+      i = 0 ↦ a
+      i = 1 ↦ a
+      k = 0 ↦ a
+      k = 1 ↦ d i (m ∨ n)
+      n = 1 ↦ d i k
+      ───────────────────
+      d i (k ∧ n)
+
+-- If two double loops become equal by moving along a loop, they are equal.
+same-place {A : Type ℓ} {a : A} (d : a ≡ a) {v w : Double a} (p : PathP (λ m → Double (d m)) v w)
+  (q : PathP (λ m → Double (d m)) w w)
+  : v ≡ w
+same-place n i j <= box m
+  n = 0 ↦ p (~ m) i j
+  n = 1 ↦ q (~ m) i j
+  i = 0 ↦ d (~ m)
+  i = 1 ↦ d (~ m)
+  j = 0 ↦ d (~ m)
+  j = 1 ↦ d (~ m)
+  ───────────────────
+  w i j
+
+-- Reversing `q` turns the square that `after q` makes by half a turn, so its sphere stays the same.
+sphere-reversed {A : Type ℓ} {a : A} (q : Double a)
+  : sphere (turned-twice (after (q ⁻¹)) refl) ≡ sphere (turned-twice (after q) refl)
+sphere-reversed =>
+  let t : (refl {A} {a}) ≡ refl = after q refl in
+  let s : Doubled t = turned-twice (after q) refl in
+  same-place (λ m → along-itself t (~ m) (~ m))
+    (half-turn {_} {_} {_} {_} {_} {t} {t} {t} {t} s (along-itself t))
+    (unmoved (λ i j → sphere s (~ i) (~ j)) (λ m → along-itself t (~ m) (~ m)))
+    ∙ (λ n i j → reversals (λ i j → sphere s i (~ j)) (~ n) i j)
+
+exchange-inverse {A : Type ℓ} {a : A} (q : Path (Double a) refl refl)
+  : sphere (turned-twice (after q) refl) ≡ sphere (turned-twice (after q) refl) ⁻¹
+exchange-inverse =>
+  sphere-reversed q ⁻¹
+    ∙ ap (λ (p : Path (Double a) refl refl) → sphere (turned-twice (after p) refl)) (third-innermost q ⁻¹)
+    ∙ innermost (sphere (turned-twice (after q) refl))
+
+-- Twice `fourth` is trivial.
+fourth-inverse : fourth ≡ fourth ⁻¹
+fourth-inverse => exchange-inverse third
+
+fourth-twice : fourth ∙ fourth ≡ refl
+fourth-twice => ap (◌∙ fourth) fourth-inverse ∙ cancel fourth

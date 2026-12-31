@@ -1,0 +1,111 @@
+open import Builtin.Path
+open import Builtin.Nat
+open import Builtin.Int
+open import Builtin.Integer
+open import Builtin.Bool
+open import Builtin.Empty
+open import Builtin.Unit
+open import Builtin.Sum
+open import Builtin.List
+
+open ℤ
+
+data Count : Type 0 where
+  exactly : (n : ℕ) → Count
+  next : (c : Count) → Count
+  together : (c d : Count) → Count
+  times : (n : ℕ) (c : Count) → Count
+  times-by : (c : Count) (n : ℕ) → Count
+  share : (c : Count) (n : ℕ) → Count
+  rest : (c : Count) (n : ℕ) → Count
+  counted : (k : ℕ) → Count
+
+data Number : Type 0 where
+  count : (c : Count) → Number
+  below-zero : (c : Count) → Number
+  plus : (a b : Number) → Number
+  minus : (a b : Number) → Number
+  negated : (a : Number) → Number
+  scale : (x : ℤ) (a : Number) → Number
+  scale-by : (a : Number) (x : ℤ) → Number
+  quotient : (a : Number) (x : ℤ) → Number
+  remainder : (a : Number) (x : ℤ) → Number
+  cut-quotient : (a : Number) (x : ℤ) → Number
+  cut-remainder : (a : Number) (x : ℤ) → Number
+  unknown : (k : ℕ) → Number
+
+data Test : Type 0 where
+  test-at-most : (a b : Number) → Test
+  test-below : (a b : Number) → Test
+  test-equal : (a b : Number) → Test
+  count-at-most : (c d : Count) → Test
+  count-equal : (c d : Count) → Test
+  denied : (t : Test) → Test
+  both-hold : (t u : Test) → Test
+  holds : Test
+  fails : Test
+
+data Claim : Type 0 where
+  no-claim : Claim
+  number-at-most : (a b : Number) → Claim
+  number-below : (a b : Number) → Claim
+  number-same : (a b : Number) → Claim
+  count-same : (c d : Count) → Claim
+  true-that : (t : Test) → Claim
+  claims : (p q : Claim) → Claim
+  never : Claim
+
+entry {A : Type 0} (otherwise : A) : List A → ℕ → A
+entry as k <= elim as k
+  nil k => otherwise
+  (a ∷ as) zero => a
+  (a ∷ as) (suc k) => entry otherwise as k
+
+count-of (ns : List ℕ) : Count → ℕ
+count-of c <= elim c
+  (exactly n) => n
+  (next c) => suc (count-of ns c)
+  (together c d) => count-of ns c ℕ.+ count-of ns d
+  (times n c) => n ℕ.* count-of ns c
+  (times-by c n) => count-of ns c ℕ.* n
+  (share c n) => count-of ns c ℕ./ n
+  (rest c n) => count-of ns c ℕ.% n
+  (counted k) => entry 0 ns k
+
+number-of (ns : List ℕ) (is : List ℤ) : Number → ℤ
+number-of a <= elim a
+  (count c) => pos (count-of ns c)
+  (below-zero c) => negsuc (count-of ns c)
+  (plus a b) => number-of ns is a + number-of ns is b
+  (minus a b) => number-of ns is a - number-of ns is b
+  (negated a) => - number-of ns is a
+  (scale x a) => x * number-of ns is a
+  (scale-by a x) => number-of ns is a * x
+  (quotient a x) => number-of ns is a / x
+  (remainder a x) => number-of ns is a % x
+  (cut-quotient a x) => quot (number-of ns is a) x
+  (cut-remainder a x) => rem (number-of ns is a) x
+  (unknown k) => entry 0 is k
+
+test-of (ns : List ℕ) (is : List ℤ) : Test → Bool
+test-of t <= elim t
+  (test-at-most a b) => number-of ns is a ≤? number-of ns is b
+  (test-below a b) => number-of ns is a <? number-of ns is b
+  (test-equal a b) => number-of ns is a ≟ number-of ns is b
+  (count-at-most c d) => count-of ns c ℕ.≤? count-of ns d
+  (count-equal c d) => count-of ns c ℕ.≟ count-of ns d
+  (denied t) => not (test-of ns is t)
+  (both-hold t u) => test-of ns is t ∧ test-of ns is u
+  holds => true
+  fails => false
+
+claim (ns : List ℕ) (is : List ℤ) : Claim → Type 0
+claim p <= elim p
+  no-claim => Unit
+  (number-at-most a b) => number-of ns is a ≤ number-of ns is b
+  (number-below a b) => number-of ns is a < number-of ns is b
+  (number-same a b) => number-of ns is a ≡ number-of ns is b
+  (count-same c d) => count-of ns c ≡ count-of ns d
+  (true-that t) => isTrue (test-of ns is t)
+  (claims p q) => claim ns is p × claim ns is q
+  never => Empty

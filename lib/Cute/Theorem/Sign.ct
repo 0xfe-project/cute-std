@@ -1,0 +1,163 @@
+open import Builtin.Path
+open import Builtin.Equiv
+open import Builtin.HLevel
+open import Cute.Univalence
+open import Builtin.Bool
+open import Builtin.Discrete
+open import Builtin.Int
+open import Builtin.Nat
+open import Cute.HITs.Circle
+open import Cute.HITs.Groupoid
+open import Cute.HITs.TwoGroupoid
+open import Cute.HITs.Truncation
+open import Cute.HITs.Suspension
+open import Cute.Theorem.EckmannHilton
+open import Cute.Theorem.Hopf
+open import Cute.Theorem.Twist
+open import Cute.Theorem.SignedTurn
+
+-- A point with a loop that equals its inverse.
+data Sign-loop : Type 0 where
+  point1 : Sign-loop
+  loop1 : (i : 𝕀) → Sign-loop [ i = 0 ↦ point1 | i = 1 ↦ point1 ]
+  back1 : (m i : 𝕀)
+          → Sign-loop [ m = 0 ↦ loop1 i | m = 1 ↦ loop1 (~ i) | i = 0 ↦ point1 | i = 1 ↦ point1 ]
+
+Sign-line : Type 0
+Sign-line => GroupoidTrunc Sign-loop
+
+-- The square that has the loop `p` on all four sides.
+along-itself {A : Type ℓ} {a : A} (p : a ≡ a) : PathP (λ i → p i ≡ p i) p p
+along-itself i j <= box k
+  i = 0 ↦ p (j ∨ ~ k)
+  i = 1 ↦ p (j ∧ k)
+  j = 0 ↦ p (i ∨ ~ k)
+  j = 1 ↦ p (i ∧ k)
+  ───────────────────
+  a
+
+sign-loop-into-sets {Q : Sign-loop → Type ℓ} (h : (x : Sign-loop) → isSet (Q x)) (b : Q point1)
+  (s : PathP (λ i → Q (loop1 i)) b b)
+  : (x : Sign-loop) → Q x
+sign-loop-into-sets x <= elim x
+  point1 => b
+  (loop1 i) => s i
+  (back1 m i) =>
+    prop-line (λ m → PathP (λ i → Q (back1 m i)) b b)
+      (set-line (λ i → Q (loop1 i)) (h point1) b b) s (λ i → s (~ i)) m i
+
+once-around : point point1 ≡ point point1
+once-around i => point (loop1 i)
+
+turn-signs : Rotation Sign-line
+turn-signs =>
+  into-sets (λ x → isGroupoid-GroupoidTrunc x x)
+    (sign-loop-into-sets {λ a → point a ≡ point a} (λ a → isGroupoid-GroupoidTrunc (point a) (point a)) once-around (along-itself once-around))
+
+turn-signs-back : (x : Sign-line) → turn-signs x ≡ turn-signs x ⁻¹
+turn-signs-back =>
+  into-sets (λ x → isProp->isSet (isGroupoid-GroupoidTrunc x x (turn-signs x) (turn-signs x ⁻¹)))
+    (sign-loop-into-sets {λ a → turn-signs (point a) ≡ turn-signs (point a) ⁻¹}
+      (λ a → isProp->isSet (isGroupoid-GroupoidTrunc (point a) (point a) (turn-signs (point a)) (turn-signs (point a) ⁻¹)))
+      (λ m i → point (back1 m i))
+      (isProp-over {Sign-loop} {λ a → turn-signs (point a) ≡ turn-signs (point a) ⁻¹}
+        (λ a → isGroupoid-GroupoidTrunc (point a) (point a) (turn-signs (point a)) (turn-signs (point a) ⁻¹))
+        (λ i → loop1 i) (λ m i → point (back1 m i)) (λ m i → point (back1 m i))))
+
+Flips {A : Type ℓ} {a : A} (p : a ≡ a) (q : refl ≡ p) : Type ℓ
+Flips =>
+  PathP (λ m → PathP (λ i → a ≡ p (m ∨ i)) (λ j → p (m ∧ j)) (λ j → a)) (λ i j → q j i) (λ i j → q (~ i) j)
+
+-- Swapping the two directions of a double loop turns it into its inverse.
+flips {A : Type ℓ} {a : A} (q : Path (a ≡ a) refl refl) : Path (Path (a ≡ a) refl refl) (λ i j → q j i) (q ⁻¹)
+flips => J {a ≡ a} {refl} (λ p q → Flips p q) refl q
+
+equiv-square {A : Type ℓ} {B : Type ℓ'} {d e : A ≃ B} {p q : d ≡ e}
+  (r : Path (Path (A → B) d.map e.map) (λ i → (p i).map) (λ i → (q i).map)) : p ≡ q
+equiv-square <= unfolding ◌≃◌
+  => pair-paths (isProp->isSet (isProp-isEquiv d.map)) r
+
+-- If a rotation equals its inverse, its twist equals its own transpose.
+twist-flips {A : Type ℓ} (t : Rotation A) (b : (x : A) → t x ≡ t x ⁻¹)
+  : Path (Path (A ≡ A) refl refl) (twist t) (λ i j → twist t j i)
+twist-flips =>
+  let same : rotated t ≡ rotated t ⁻¹ = equiv-square (λ m i x → b x m i) in
+  let backward : Path (Path (A ≡ A) refl refl) (twist t) (twist t ⁻¹) =
+    λ m i j → Glue A [ i = 0 ↦ A , idEquiv A | i = 1 ↦ A , idEquiv A | j = 0 ↦ A , idEquiv A | j = 1 ↦ A , same m i ] in
+  backward ∙ flips (twist t) ⁻¹
+
+isSet-Bool : isSet Bool
+isSet-Bool => isSet-retract {Bool} {ℤ} (λ b → choose b 1 0) positive (λ b → known b) isSet-Int
+  where
+    positive : ℤ → Bool
+    positive n <= elim n
+      (pos n) <= elim n
+        (pos zero) => false
+        (pos (suc n)) => true
+      (negsuc n) => false
+    known : (b : Bool) → positive (choose b 1 0) ≡ b
+    known b <= elim b
+      true => refl
+      false => refl
+
+not-again : (b : Bool) → (pathToEquiv notPath).map b ≡ (pathToEquiv (notPath ⁻¹)).map b
+not-again b <= unfolding ◌≃◌
+  b <= elim b
+    true => refl
+    false => refl
+
+not-back : notPath ≡ notPath ⁻¹
+not-back =>
+  ua-eta notPath ⁻¹
+    ∙ ap ua (equiv-path {_} {_} {pathToEquiv notPath} {pathToEquiv (notPath ⁻¹)} (funExt not-again))
+    ∙ ua-eta (notPath ⁻¹)
+
+prop-square {A : Type ℓ} {P : A → Type ℓ'} (h : (x : A) → isProp (P x)) {a : A} (q : Path (a ≡ a) refl refl) (u : P a)
+  : PathP (λ i → PathP (λ j → P (q i j)) u u) (λ _ → u) (λ _ → u)
+prop-square => prop-line (λ i → PathP (λ j → P (q i j)) u u) (set-line (λ _ → P a) (isProp->isSet (h a)) u u) (λ _ → u) (λ _ → u)
+
+set-over {A : Type 0} (h : isSet A) (p : A ≡ A) (b : p ≡ p ⁻¹) : Sign-loop → SetType 0
+set-over a <= elim a
+  point1 => (A , h)
+  (loop1 i) => (p i , isProp-over {Type 0} {λ X → isSet X} (λ X → isProp-isSet) p h h i)
+  (back1 m i) =>
+    (b m i , prop-line (λ m → PathP (λ i → isSet (b m i)) h h)
+       (set-line (λ i → isSet (p i)) (isProp->isSet isProp-isSet) h h)
+       (isProp-over {Type 0} {λ X → isSet X} (λ X → isProp-isSet) p h h)
+       (λ i → isProp-over {Type 0} {λ X → isSet X} (λ X → isProp-isSet) p h h (~ i)) m i)
+
+SignSet : Sign-loop → SetType 0
+SignSet => set-over isSet-Bool notPath not-back
+
+groupoid-square {A : Type 0} (h : isGroupoid A) (q : Path (A ≡ A) refl refl)
+  : PathP (λ i → PathP (λ j → isGroupoid (q i j)) h h) (λ _ → h) (λ _ → h)
+groupoid-square => prop-square {Type 0} {λ X → isGroupoid X} (λ X → isProp-isGroupoid) q h
+
+groupoid-over {A : Type 0} (h : isGroupoid A) (q : Path (A ≡ A) refl refl)
+  (b : Path (Path (A ≡ A) refl refl) q (λ i j → q j i))
+  : Sign-surface → GroupoidType 0
+groupoid-over a <= elim a
+  point2 => (A , h)
+  (surface2 i j) => (q i j , groupoid-square h q i j)
+  (back2 m i j) =>
+    (b m i j ,
+     prop-line (λ m → PathP (λ i → PathP (λ j → isGroupoid (b m i j)) h h) (λ _ → h) (λ _ → h))
+       (set-line (λ i → PathP (λ j → isGroupoid (q i j)) h h)
+          (isProp->isSet (set-line (λ _ → isGroupoid A) (isProp->isSet isProp-isGroupoid) h h)) (λ _ → h) (λ _ → h))
+       (groupoid-square h q) (λ i j → groupoid-square h q j i) m i j)
+
+SignGroupoid : Sign-surface → GroupoidType 0
+SignGroupoid => groupoid-over isGroupoid-GroupoidTrunc (twist turn-signs) (twist-flips turn-signs turn-signs-back)
+
+Sign-line-over : Sign-plane → GroupoidType 0
+Sign-line-over => into-two isTwoGroupoid-GroupoidType SignGroupoid
+
+Bool-over : Sign-line → SetType 0
+Bool-over => into-groupoid isGroupoid-SetType SignSet
+
+-- Follows a loop, and says whether it changes the sign.
+read-line : point point1 ≡ point point1 → Bool
+read-line p => transp (λ i → (Bool-over (p i)).1) 0 false
+
+read-plane : Path (dot point2 ≡ dot point2) refl refl → Bool
+read-plane p => read-line (λ i → transp (λ j → (Sign-line-over (p i j)).1) 0 (point point1))
