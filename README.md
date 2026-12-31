@@ -21,5 +21,5 @@ Your `cute.mod` then has a line that starts with `require std`.
 It needs the newest cute from its `main` branch. Check everything with:
 
 ```sh
-cute check $(find lib -name '*.ct')
+cute check
 ```

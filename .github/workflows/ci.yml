@@ -22,7 +22,7 @@ jobs:
           package-file: .cute/package.hf
       - run: ci/cute.sh
       - run: .cute/only/bin/cute check $(find lib -name '*.ct') docs/reference/*.md
-      - run: .cute/only/bin/cute fmt $(find lib -name '*.ct')
+      - run: .cute/only/bin/cute fmt
       - run: git diff --exit-code
       - run: |
           .cute/only/bin/cute doc --link Builtin=https://0xfe-project.github.io/cute/dev/api .heff/pages $(find lib -name '*.ct') docs/reference/*.md
