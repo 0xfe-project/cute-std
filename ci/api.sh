@@ -7,4 +7,4 @@ else
   site=$(sed -n 's/^cute //p' cute.mod)
   ci/released.sh "$site"
 fi
-.cute/only/bin/cute doc --link "Builtin=https://0xfe-project.github.io/cute/$site/api" docs/api $(find lib -name '*.ct') docs/reference/*.md
+.cute/only/bin/cute doc --link "Builtin=https://0xfe-project.github.io/cute/docs/$site/api" docs/api $(find lib -name '*.ct') docs/reference/*.md

@@ -12,5 +12,11 @@
         "programs"
       ]
     }
+  ],
+  "links": [
+    {
+      "label": "Documentation of cute",
+      "link": "https://0xfe-project.github.io/cute/docs/"
+    }
   ]
 }

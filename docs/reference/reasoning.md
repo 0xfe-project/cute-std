@@ -15,7 +15,7 @@ kind of statement, and you open the ones you need.
 | [`Goal`](../api/Cute/Reasoning/Goal.md) | any goal | `A ▸⟨ s ⟩`, last `done` or a proof |
 | [`Linear`](../api/Cute/Reasoning/Linear.md) | facts about integers | `linear p` in the rows of other chains, `use p` in those of `Goal` |
 
-The [tutorial](https://0xfe-project.github.io/cute/tutorial/holes/#filling-it-in-steps) introduces chains of
+The [tutorial](https://0xfe-project.github.io/cute/docs/tutorial/holes/#filling-it-in-steps) introduces chains of
 `≡`. For an example of `Steps`, see
 [`examples/SmallStep.ct`](https://github.com/0xfe-project/cute/blob/main/examples/SmallStep.ct).
 
@@ -108,7 +108,7 @@ linear {ns : List ℕ} {is : List ℤ} {given wanted : Claim} (h : claim ns is g
 
 A `Claim` is a statement represented as data, and `claim` turns it into the
 type it describes. cute infers both claims by
-[reading them back](https://0xfe-project.github.io/cute/reference/reading-back/) through `claim`. `Follows` then searches
+[reading them back](https://0xfe-project.github.io/cute/docs/reference/reading-back/) through `claim`. `Follows` then searches
 for a proof by computation, and is equal to `Unit` if it finds one. The search
 does not have to be trusted, because its result is checked by a function that
 is itself proved correct.

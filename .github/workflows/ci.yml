@@ -27,5 +27,5 @@ jobs:
       - run: .cute/only/bin/cute fmt
       - run: git diff --exit-code
       - run: |
-          .cute/only/bin/cute doc --link Builtin=https://0xfe-project.github.io/cute/dev/api .heff/pages $(find lib -name '*.ct') docs/reference/*.md
+          .cute/only/bin/cute doc --link Builtin=https://0xfe-project.github.io/cute/docs/dev/api .heff/pages $(find lib -name '*.ct') docs/reference/*.md
           node .cute/ci/doc-links.mjs .heff/pages

@@ -16,4 +16,4 @@ programs. All of its modules have names that begin with `Cute`.
 
 Numbers, strings, lists, paths and equivalences come with cute itself, in the
 modules whose names begin with `Builtin`. They are described in the
-[documentation of cute](https://0xfe-project.github.io/cute/).
+[documentation of cute](https://0xfe-project.github.io/cute/docs/).
