@@ -4,18 +4,7 @@ Mathematics, data types, parsers and verified programs for
 [cute](https://github.com/0xfe-project/cute), a proof assistant with cubical
 type theory.
 
-| Modules             | Content                                                          |
-| ------------------- | ---------------------------------------------------------------- |
-| `Cute.Algebra`      | monoids, groups, rings and their homomorphisms                   |
-| `Cute.Data`         | further data types, and laws of integers and strings             |
-| `Cute.HITs`         | the circle, spheres, quotients and other higher inductive types  |
-| `Cute.Parsing`      | parsers written as grammars, with proofs about what they accept  |
-| `Cute.Program`      | verified programs, and their translation to C                    |
-| `Cute.Reasoning`    | proofs written as chains of steps                                |
-| `Cute.Theorem`      | larger theorems, such as homotopy groups of spheres              |
-
-Numbers, strings, lists, paths and equivalences come with cute itself, in the
-modules called `Builtin`.
+See the [documentation](https://0xfe-project.github.io/cute-std/).
 
 ## Use it
 

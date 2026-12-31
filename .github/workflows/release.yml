@@ -1,0 +1,22 @@
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - run: ci/released.sh "$(sed -n 's/^cute //p' cute.mod)"
+      - run: .cute/only/bin/cute check $(find lib -name '*.ct') docs/reference/*.md
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --title "std ${GITHUB_REF_NAME#v}" --generate-notes
+          gh workflow run docs.yml --ref main

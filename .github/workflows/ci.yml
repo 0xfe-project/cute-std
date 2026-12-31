@@ -20,12 +20,10 @@ jobs:
       - uses: 0xfe-project/setup-heff@v1
         with:
           package-file: .cute/package.hf
-      - run: heff build
-        working-directory: .cute
-      - name: Give cute its own modules, but not its copy of this library
-        run: |
-          mkdir -p .cute/.heff/lib
-          cp -R .cute/lib/Builtin .cute/.heff/lib/
-      - run: .cute/.heff/bin/cute check $(find lib -name '*.ct')
-      - run: .cute/.heff/bin/cute fmt $(find lib -name '*.ct')
+      - run: ci/cute.sh
+      - run: .cute/only/bin/cute check $(find lib -name '*.ct') docs/reference/*.md
+      - run: .cute/only/bin/cute fmt $(find lib -name '*.ct')
       - run: git diff --exit-code
+      - run: |
+          .cute/only/bin/cute doc --link Builtin=https://0xfe-project.github.io/cute/dev/api .heff/pages $(find lib -name '*.ct') docs/reference/*.md
+          node .cute/ci/doc-links.mjs .heff/pages

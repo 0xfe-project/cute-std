@@ -1,0 +1,16 @@
+{
+  "title": "cute std",
+  "repository": "https://github.com/0xfe-project/cute-std",
+  "root": "/cute-std",
+  "oldest": "0.1.0",
+  "sections": [
+    {
+      "label": "Guide",
+      "directory": "reference",
+      "first": [
+        "reasoning",
+        "programs"
+      ]
+    }
+  ]
+}
