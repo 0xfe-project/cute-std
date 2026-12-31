@@ -8,17 +8,18 @@ See the [documentation](https://0xfe-project.github.io/cute-std/).
 
 ## Use it
 
-There is no release yet. Once there is one, this adds it to your package:
+In the directory of your package, run:
 
 ```sh
 cute get github.com/0xfe-project/cute-std
 ```
 
-Your `cute.mod` then has a line that starts with `require std`.
+This adds a line that starts with `require std` to your `cute.mod`. You need
+cute 0.5.0 or newer.
 
 ## Work on it
 
-It needs the newest cute from its `main` branch. Check everything with:
+Check everything with:
 
 ```sh
 cute check
