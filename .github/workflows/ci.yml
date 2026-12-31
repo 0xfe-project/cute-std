@@ -3,7 +3,9 @@ name: CI
 on:
   push:
     branches: [main]
+    paths-ignore: ['*.md', LICENSE, .gitignore, .github/workflows/docs.yml, .github/workflows/release.yml, ci/api.sh, ci/released.sh, docs/site.json]
   pull_request:
+    paths-ignore: ['*.md', LICENSE, .gitignore, .github/workflows/docs.yml, .github/workflows/release.yml, ci/api.sh, ci/released.sh, docs/site.json]
 
 permissions:
   contents: read

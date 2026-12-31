@@ -3,6 +3,7 @@ name: docs
 on:
   push:
     branches: [main]
+    paths: ['docs/**', 'lib/**', cute.mod, ci/api.sh, ci/cute.sh, ci/released.sh, .github/workflows/docs.yml]
   workflow_dispatch:
 
 permissions:
