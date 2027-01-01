@@ -15,7 +15,7 @@ cute get github.com/0xfe-project/cute-std
 ```
 
 This adds a line that starts with `require std` to your `cute.mod`. You need
-cute 0.5.0 or newer.
+cute 0.6.1 or newer.
 
 ## Work on it
 
