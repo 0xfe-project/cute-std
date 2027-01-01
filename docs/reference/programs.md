@@ -96,8 +96,9 @@ do
 ## Writing C
 
 [`Cute.Program.C`](../api/Cute/Program/C.md) turns a verified method into C
-source code, with its contract and invariants as ACSL annotations. It is an
-ordinary cute function that returns the text. `#write STRING to "FILE"` then
+source code, with its contract and invariants as
+[ACSL](https://frama-c.com/html/acsl.html) annotations. It is an ordinary cute
+function that returns the text. `#write STRING to "FILE"` then
 writes the text to a file, relative to the file that contains the `#write`.
 This example is from
 [`examples/C.ct`](https://github.com/0xfe-project/cute/blob/main/examples/C.ct):
@@ -137,7 +138,7 @@ int64_t search(const int64_t *xs, int64_t xs_length, int64_t key)
   `const` if the method does not write to it. The caller must pass the correct
   length and arrays that do not overlap.
 - There is no proof that the C code behaves like the method. Instead, CI uses
-  Frama-C to verify the contract of the C code again, and runs the code with
+  [Frama-C](https://frama-c.com/) to verify the contract of the C code again, and runs the code with
   ASan and UBSan.
 - `cute check` only writes the output of files named on the command line, not
   of the files they import.
