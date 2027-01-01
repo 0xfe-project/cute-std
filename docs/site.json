@@ -5,7 +5,7 @@
   "oldest": "0.1.0",
   "sections": [
     {
-      "label": "Guide",
+      "label": "How to use",
       "directory": "reference",
       "first": [
         "reasoning",

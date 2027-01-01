@@ -7,10 +7,10 @@ This library is a package for
 type theory. It contains mathematics, data types, parsers and verified
 programs. All of its modules have names that begin with `Cute`.
 
-- [Reasoning](reference/reasoning.md) describes how to write a proof as a
+- [How to use `Cute.Reasoning`](reference/reasoning.md): write a proof as a
   chain of steps.
-- [Verified programs](reference/programs.md) describes how to write a program
-  together with a proof that it is correct.
+- [How to use `Cute.Program`](reference/programs.md): write a program together
+  with a proof that it is correct.
 - The API has a page for each module, such as
   [`Cute.Algebra.Group`](api/Cute/Algebra/Group.md).
 

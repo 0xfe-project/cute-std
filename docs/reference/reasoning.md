@@ -1,5 +1,5 @@
 ---
-title: Reasoning
+title: Cute.Reasoning
 ---
 
 The modules under `Cute.Reasoning` let you write a proof as a chain of steps,

@@ -1,5 +1,5 @@
 ---
-title: Verified programs
+title: Cute.Program
 ---
 
 [`Cute.Program`](../api/Cute/Program.md) is a library for writing and
