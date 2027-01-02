@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
-[ -d .cute/lib ] || git clone --depth 1 https://github.com/0xfe-project/cute .cute
+[ -d .cute/builtin ] || git clone --depth 1 https://github.com/0xfe-project/cute .cute
 (cd .cute && heff build)
-mkdir -p .cute/only/bin .cute/only/lib
+mkdir -p .cute/only/bin
 cp .cute/.heff/bin/cute .cute/only/bin/
-cp -R .cute/lib/Builtin .cute/only/lib/
+cp -R .cute/builtin .cute/only/
