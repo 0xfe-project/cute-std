@@ -1,2 +1,2 @@
 package std
-cute 0.6.1
+cute 0.7.3
