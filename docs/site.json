@@ -2,7 +2,7 @@
   "title": "cute std",
   "repository": "https://github.com/0xfe-project/cute-std",
   "root": "/cute-std",
-  "oldest": "0.1.0",
+  "oldest": "0.1.1",
   "sections": [
     {
       "label": "How to use",
